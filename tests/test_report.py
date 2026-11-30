@@ -1,0 +1,81 @@
+import pandas as pd
+import pytest
+
+from signals.paper import TradeRecord
+from signals.report import build_report, running_stats, trade_stats, write_report
+from signals.store import Store
+from tests.conftest import et
+
+GROSS = [10.0, -5.0, 20.0, -5.0]
+NET = [5.0, -10.0, 15.0, -10.0]
+R = [1.0, -0.5, 2.0, -0.5]
+NET_R = [0.5, -1.0, 1.5, -1.0]
+EXITS = [("2026-11-24", "10:30"), ("2026-11-24", "11:30"), ("2026-11-25", "10:30"), ("2026-11-25", "14:30")]
+
+
+def known_trades(store: Store) -> None:
+    for i, ((day, hhmm), gross, net, r, net_r) in enumerate(zip(EXITS, GROSS, NET, R, NET_R)):
+        exit_ts = et(day, hhmm)
+        store.append_trade(TradeRecord(
+            trade_id=f"SPY-{i}", symbol="SPY" if i < 3 else "GC=F", side="LONG", entry_decision_ts=exit_ts - 1800,
+            entry_ts=exit_ts - 1800, entry_fill=100.0, qty=0.1, fx_rate=50.0, stop0=99.0, tp=102.0,
+            risk_per_unit=1.0, exit_ts=exit_ts, exit_fill=100.0 + r, exit_reason="TP" if r > 0 else "STOP",
+            gross_pnl_php=gross, fees_php=gross - net, net_pnl_php=net, r_multiple=r, net_r=net_r, mfe_r=2.0,
+            mae_r=-0.5, minutes_held=30.0, entry_score=8 if r > 0 else 7))
+
+
+def test_trade_stats_gross_and_net():
+    days = pd.Series([d for d, _ in EXITS])
+    gross = trade_stats(pd.Series(GROSS), pd.Series(R), days, 1000.0)
+    assert gross["n"] == 4 and gross["win_rate"] == 0.5
+    assert gross["avg_win_php"] == 15.0 and gross["avg_loss_php"] == -5.0
+    assert gross["expectancy_php"] == 5.0 and gross["expectancy_r"] == 0.5
+    assert gross["profit_factor"] == 3.0
+    assert gross["max_dd_php"] == 5.0 and gross["max_dd_r"] == 0.5
+    assert gross["pct_positive_days"] == 1.0
+    assert gross["ci_flag"] == "insufficient sample"
+    se = pd.Series(R).std(ddof=1) / 2
+    assert gross["ci95_low_r"] == pytest.approx(0.5 - 1.96 * se)
+    assert pd.isna(gross["sharpe"])                       # fewer than 20 days
+    net = trade_stats(pd.Series(NET), pd.Series(NET_R), days, 1000.0)
+    assert net["win_rate"] == 0.5 and net["expectancy_php"] == 0.0 and net["profit_factor"] == 1.0
+    assert net["max_dd_php"] == 10.0 and net["max_dd_r"] == 1.0
+    assert net["pct_positive_days"] == 0.5
+
+
+def test_significance_flags():
+    days = pd.Series(range(40))
+    strong = trade_stats(pd.Series([1.0, 2.0] * 20), pd.Series([1.0, 2.0] * 20), days, 1000.0)
+    assert strong["ci_flag"] == "significant"
+    noise = trade_stats(pd.Series([1.0, -1.0] * 20), pd.Series([1.0, -1.0] * 20), days, 1000.0)
+    assert noise["ci_flag"] == "not significant" and noise["sharpe"] == pytest.approx(0.0)
+
+
+def test_report_files_from_known_trades(tmp_path, cfg):
+    store = Store(tmp_path)
+    known_trades(store)
+    assert running_stats(store.load_trades(), "SPY") == {"n": 3, "win_rate": pytest.approx(2 / 3),
+                                                        "expectancy_php": pytest.approx(10 / 3)}
+    write_report(store, cfg)
+    text = (tmp_path / "reports" / "latest.md").read_text(encoding="utf-8")
+    assert "| expectancy_php | 5.000 | 0.000 |" in text
+    assert "## By exit reason" in text and "## By entry score" in text and "insufficient sample" in text
+    summary = pd.read_csv(tmp_path / "reports" / "summary.csv")
+    assert set(summary["scope"]) == {"all", "SPY", "GC=F"}
+    row = summary[(summary["scope"] == "all") & (summary["basis"] == "net")].iloc[0]
+    assert row["n"] == 4 and row["total_php"] == pytest.approx(0.0)
+
+
+def test_signal_quality_forward_returns(tmp_path, cfg):
+    store = Store(tmp_path)
+    day, start = "2026-11-25", et("2026-11-25", "10:00")
+    bars = pd.DataFrame({"ts": [start + 60 * i for i in range(120)], "open": 100.0, "high": 100.0, "low": 100.0,
+                         "close": [100.0 + 0.01 * i for i in range(120)], "volume": 1.0})
+    store.archive_bars("SPY", day, bars)
+    store.append_signal({"decision_ts": "2026-11-25T15:05:00Z", "bar_ts": "2026-11-25T15:00:00Z", "symbol": "SPY",
+                         "score": 8, "failed_gates": "fresh", "action": "HOLD"})
+    text, _ = build_report(store, cfg)
+    # Decision 10:05 ET: base close at 10:04 = 100.04, +15m close at 10:19 = 100.19 -> ~15 bps.
+    line = next(row for row in text.splitlines() if row.startswith("| S>=7 but gate failed"))
+    assert "| 1 | 14.994 |" in line
+    assert "| 2026-11-25 | SPY | 1.190 |" in text        # buy & hold 100.00 -> 101.19

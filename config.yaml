@@ -1,0 +1,115 @@
+# SPY / gold paper-trading signal engine. Every tunable lives here; validated on load (signals/config.py).
+# Paper only, not financial advice.
+
+data:
+  source: yahoo
+  hosts: [query1.finance.yahoo.com, query2.finance.yahoo.com]
+  user_agent: research-client/1.0      # the default python-requests agent gets HTTP 429
+  timeout_s: 10
+  retry_delays_s: [1, 3]               # retried on HTTP 429 / 5xx, both hosts per attempt
+  warmup_1m_range: 5d                  # Yahoo 1m max is 8 days per request (7d ok, 1mo -> 422)
+  daily_range: 2y
+  poll_overlap_min: 15                 # each minute: period1 = last bar ts - 15 min
+  fx_symbol: PHP=X                     # USD/PHP, fetched once at session start
+  stale_alert_every_min: 30
+
+instruments:
+  SPY:
+    source_symbols: {yahoo: SPY}
+    calendar: XNYS
+    window:
+      start: session                   # XNYS open (09:30 ET)
+      end: session                     # XNYS close (16:00, 13:00 on early close)
+      entry_delay_min: 15              # entry_start = open + 15m
+      entry_cutoff_min: 30             # entry_end = close - 30m
+      flatten_min: 10                  # flatten_at = close - 10m
+    h1_offset_min: 30                  # 1h bars anchored at :30
+    costs: {spread_bps: 1, slippage_bps: 2}
+    max_data_lag_min: 3
+    lag_note: ""
+  GC=F:
+    source_symbols: {yahoo: GC=F}
+    calendar: CMES
+    window:
+      start: "08:20"                   # fixed ET times, intersected with the CMES session
+      end: "13:30"
+      entry_delay_min: 15
+      entry_cutoff_min: 30
+      flatten_min: 10
+    h1_offset_min: 20
+    costs: {spread_bps: 5, slippage_bps: 2}
+    max_data_lag_min: 15
+    lag_note: "≈10 min delayed"
+
+regime:
+  sma_period: 200
+  band_pct: 2.0
+
+indicators:
+  ema_fast: 9
+  ema_slow: 21
+  rsi_period: 14
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  atr_period: 14
+  atr_gap_reset_min: 30
+  rvol_sessions: 5
+  rvol_min_sessions: 3
+  h1_ema: 20
+
+strategy:
+  weights:
+    ema_trend: 2
+    above_vwap: 2
+    macd_hist_pos: 1
+    macd_hist_rising: 1
+    rsi_zone: 1
+    fresh_trigger: 1
+    rvol: 1
+    h1_trend: 1
+  buy_score: 7
+  sell_score: 3
+  bullish_score: 6
+  rsi_zone: [50, 70]
+  rsi_max_entry: 75
+  fresh_lookback_bars: 3
+  rvol_min: 1.2
+  atr_bps_range: [5, 80]
+  data_jump_pct: 1.0
+  data_jump_window_min: 30
+  max_entries_per_day: 2
+  cooldown_min: 15
+  cooldown_after_stop_min: 30
+
+risk:
+  atr_mult: 1.5
+  min_risk_bps: 10
+  take_profit_r: 2.0                   # null disables the target
+  breakeven_r: 1.0
+  trail_atr_mult: 2.0
+
+paper:
+  starting_equity_php_per_symbol: 500
+  fee_rate: 0.0
+  min_fee_php: 25                      # per side; ~10% round trip on PHP 500 (small-account broker minimum)
+  fill_timeout_min: 3
+
+schedule:
+  timezone: America/New_York
+  trading_calendar: XNYS               # only run on XNYS session days
+  prestart_min: 15                     # exit if started earlier than this before the first window
+  poll_lead_min: 5
+  poll_tail_min: 2
+  max_runtime_min: 340
+  loop_offset_s: 3
+  checkpoint_every_min: 60
+  event_blackouts_file: event_blackouts.yaml
+
+notify:
+  digest_every_min: 60
+  log_channel_prefix: signals
+  max_chars: 2000
+
+storage:
+  data_dir: _data

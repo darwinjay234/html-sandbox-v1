@@ -1,0 +1,118 @@
+"""Entry point: one looping paper-trading session per US trading day (or a single pass / data probe)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+
+from signals import notify
+from signals.config import load_config
+from signals.engine import Engine
+from signals.sessions import day_windows, et_date, fmt_et, is_trading_day
+from signals.sources import fetch_fx, get_source
+from signals.store import Store
+
+LOGGER = logging.getLogger("run_session")
+
+
+def session_deadline(cfg: dict, windows: dict, start: float, max_runtime_min: float) -> float:
+    """min(start + max runtime, last window close + max lag + tail)."""
+    sched = cfg["schedule"]
+    end = max(window.close + (cfg["instruments"][symbol]["max_data_lag_min"] + sched["poll_tail_min"]) * 60
+              for symbol, window in windows.items())
+    return min(start + max_runtime_min * 60, end)
+
+
+def run_session(cfg: dict, engine: Engine, clock=time.time, sleep=time.sleep,
+                max_runtime_min: float | None = None) -> int:
+    """Loop on_minute at each minute + offset until the deadline; skip non-trading days and too-early starts."""
+    now = clock()
+    today = et_date(now)
+    if not is_trading_day(today, cfg):
+        LOGGER.info("%s is not an XNYS session day; nothing to do.", today)
+        return 0
+    windows = day_windows(today, cfg)
+    earliest = min(window.open for window in windows.values())
+    if now < earliest - cfg["schedule"]["prestart_min"] * 60:
+        LOGGER.info("Too early: first window opens %s ET; exiting.", fmt_et(earliest))
+        return 0
+    deadline = session_deadline(cfg, windows, now, max_runtime_min or cfg["schedule"]["max_runtime_min"])
+    if now >= deadline:
+        LOGGER.info("Today's windows are over; exiting.")
+        return 0
+    offset = cfg["schedule"]["loop_offset_s"]
+    engine.warm_up()
+    status = "ok"
+    try:
+        while True:
+            next_tick = (int(clock()) // 60 + 1) * 60 + offset
+            if next_tick > deadline:
+                break
+            sleep(max(0.0, next_tick - clock()))
+            try:
+                engine.on_minute(clock())
+            except Exception as exc:  # noqa: BLE001 - keep the session alive, report the error
+                LOGGER.exception("on_minute failed")
+                if status == "ok":  # alert once per session; a repeating bug would otherwise post every minute
+                    engine.notifier.alert(notify.format_error(f"on_minute: {exc}"))
+                status = "errors"
+    finally:
+        engine.finish(status)
+    return 0
+
+
+def probe(cfg: dict, source, notifier, clock=time.time) -> int:
+    """Fetch each symbol + FX once; print/post HTTP status, bar counts and measured lag. No trading."""
+    now = clock()
+    lines = [f"**Probe {fmt_et(now, '%Y-%m-%d %H:%M')} ET** (source {source.name})"]
+    for symbol, inst in cfg["instruments"].items():
+        try:
+            batch = source.fetch_1m(inst["source_symbols"][source.name], int(now) - 3600)
+            lines.append(f"{symbol}: HTTP {getattr(source, 'last_status', '?')}, {len(batch.bars)} closed 1m bars "
+                         f"in the last hour, lag {now - batch.data_time:.0f}s "
+                         f"(data time {fmt_et(batch.data_time)} ET)")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"{symbol}: FAILED ({exc}) last HTTP {getattr(source, 'last_status', '?')}")
+    try:
+        lines.append(f"FX {cfg['data']['fx_symbol']}: {fetch_fx(source, cfg['data']['fx_symbol']):.4f}")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"FX {cfg['data']['fx_symbol']}: FAILED ({exc})")
+    text = "\n".join(lines)
+    print(text)
+    notifier.log(text)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="SPY / gold paper signal session.")
+    parser.add_argument("--mode", choices=["session", "once", "probe"], default="session")
+    parser.add_argument("--data-dir", default=None)
+    parser.add_argument("--max-runtime-min", type=float, default=None)
+    parser.add_argument("--config", default="config.yaml")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    cfg = load_config(args.config)
+    source = get_source(cfg["data"]["source"], cfg)
+    notifier = notify.Notifier.from_env(cfg["notify"])
+    if args.mode == "probe":
+        return probe(cfg, source, notifier)
+    store = Store(args.data_dir or cfg["storage"]["data_dir"])
+    engine = Engine(cfg, source, store, notifier, announce=args.mode == "session", mode=args.mode)
+    try:
+        if args.mode == "once":
+            engine.warm_up()
+            engine.on_minute()
+            engine.finish()
+            return 0
+        return run_session(cfg, engine, max_runtime_min=args.max_runtime_min)
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.exception("Session failed")
+        notifier.alert(notify.format_error(str(exc)))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

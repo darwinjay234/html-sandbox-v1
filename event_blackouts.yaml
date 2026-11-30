@@ -1,0 +1,13 @@
+# Manual US macro-event blackouts. During a blackout new paper BUYs are skipped; exits are never blocked.
+#
+# Fill this list each month from the official calendars:
+#   - BLS release schedule (CPI, jobs report / NFP): https://www.bls.gov/schedule/
+#   - FOMC meeting calendar: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+# Times are US Eastern (America/New_York).
+#
+# Entry formats:
+#   - {name: "US CPI", at_et: "YYYY-MM-DD 08:30", before_min: 15, after_min: 45}
+#   - {name: "US NFP", at_et: "YYYY-MM-DD 08:30", before_min: 15, after_min: 45}
+#   - {name: "FOMC", at_et: "YYYY-MM-DD 14:00", before_min: 30, after_min: 90}
+#   - {name: "FOMC", date_et: "YYYY-MM-DD", all_day: true}
+blackouts: []

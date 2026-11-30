@@ -1,3 +1,6 @@
-pandas
-numpy
-requests
+pandas>=2.2,<4
+numpy>=1.26,<3
+requests>=2.31,<3
+PyYAML>=6,<7
+exchange_calendars>=4.13,<5
+tzdata
