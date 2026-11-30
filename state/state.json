@@ -1,0 +1,27 @@
+{
+  "fx_rate": 63.70399856567383,
+  "symbols": {
+    "GC=F": {
+      "cash_php": 500.0,
+      "cooldown_until": null,
+      "day": "2026-11-30",
+      "entries_today": 0,
+      "last_decision": 1796046600,
+      "last_ts": 1796046900,
+      "pending": null,
+      "position": null,
+      "trade_seq": 0
+    },
+    "SPY": {
+      "cash_php": 500.0,
+      "cooldown_until": null,
+      "day": "2026-11-30",
+      "entries_today": 0,
+      "last_decision": null,
+      "last_ts": 1795801500,
+      "pending": null,
+      "position": null,
+      "trade_seq": 0
+    }
+  }
+}
