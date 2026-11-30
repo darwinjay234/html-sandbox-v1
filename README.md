@@ -1,141 +1,235 @@
-# Composite Crypto Trading System Scanner
+# SPY / Gold Paper Signal Engine
 
-A production-ready, professional-grade 10-factor multi-timeframe cryptocurrency scanner in Python. Designed to run locally during development or as a serverless cron job (AWS Lambda / GCP Cloud Functions), this tool evaluates market conditions across ten distinct technical, fundamental, sentiment, and on-chain indicators to trigger high-probability Discord/Slack buy and sell alerts.
+A pure-Python, rule-based (no LLM) **paper-trading** signal engine for **SPY** (S&P 500 ETF) and **GC=F**
+(COMEX gold futures). It fetches closed 1-minute bars from Yahoo Finance every 60 seconds, makes a decision on
+every closed 5-minute bar, simulates long-only paper trades in a PHP ledger, and posts alerts to Discord.
 
----
-
-## Key System Indicators & Logic
-
-The system evaluates a coin against a **10-Factor Scorecard** across daily and 4-hour (4H) timeframes:
-
-1. **BTC Macro Filter (Daily)**: Checks if Bitcoin is above its daily 200 EMA. *(Hard Blocker for BUY)*
-2. **Daily EMA Alignment (Daily)**: Verifies if price is aligned above EMA 20, EMA 50, and EMA 200 (or EMA 50 > EMA 200 for a partial pass).
-3. **RSI 4H Timeframe**: Triggers if 4H RSI is in a strong buy zone ($40 \le \text{RSI} \le 65$), oversold ($<30$), or overbought ($\ge 75$ for sell alerts).
-4. **MACD 4H Timeframe**: Evaluates 12/26/9 MACD momentum crossovers and histogram growth.
-5. **Volume + OBV (4H)**: Flags volume spikes ($\ge 1.5\times$ 20-period average) and OBV accumulation/divergence.
-6. **Bollinger Bands (4H)**: Detects lower band support bounces (Buy) or upper band overextensions (Sell).
-7. **Stochastic RSI (4H)**: Detects %K crossing up from below 20 (Buy) or crossing down from above 70 (Sell).
-8. **VWAP (4H)**: Measures price testing VWAP from above as support (Buy) or rejection at VWAP from below (Sell).
-9. **Fear & Greed Index (Live API)**: Pulls live market sentiment (Buy during Fear 20–40; Sell during Greed 80–100).
-10. **ADX & On-Chain Flows (4H)**: Evaluates trend strength (ADX $\ge 25$) paired with whale wallet flows.
-
-### Mandatory Hard Blockers (For BUY Alerts)
-Even if a coin scores a high cumulative score, a **BUY alert will only fire** if the following two hard blockers are satisfied:
-1. **BTC Trend Filter**: Bitcoin's price must be above its daily 200 EMA (macro protection).
-2. **Risk/Reward Ratio**: The target price (nearest resistance) relative to the stop loss (20-bar swing low) must offer a reward-to-risk ratio of **at least 2.0 : 1**.
+> **Paper only, not financial advice.** No orders are ever sent anywhere. The numbers are a research log for
+> checking whether a simple rule set has any edge after realistic small-account costs.
 
 ---
 
-## Local Setup
+## How it works
 
-1. **Open Your Terminal** (PowerShell in VS Code is recommended on Windows) and navigate to the project directory:
-   ```powershell
-   cd "C:\Users\Darwin\Documents\Darwin's File\wedding-website"
-   ```
+```
+every 60 s ──► fetch closed 1m bars (period1 = last bar - 15 min) ──► merge
+                                                                    │
+            BAR events (each new 1m bar)  ◄─────────────────────────┤
+            DECIDE events (each newly completed 5m bucket, at T+5m) ◄┘
+                    │ sorted by time, DECIDE before a BAR with the same timestamp
+                    ▼
+   DECIDE: features -> score 0-10 -> BUY / SELL / HOLD (logged)   BAR: fill pending order at its open,
+                                                                       then stop / target / trail checks
+```
 
-2. **Activate the Virtual Environment**:
-   * **PowerShell**:
-     ```powershell
-     .\venv\Scripts\Activate.ps1
-     ```
-   * **Command Prompt (CMD)**:
-     ```cmd
-     .\venv\Scripts\activate.bat
-     ```
+The same event path runs live, at warm-up, and when a restarted job back-fills missed bars, so a day split
+across two jobs produces the same trades as one uninterrupted job. Cursors in `state.json` (`last_ts`,
+`last_decision`) make processing idempotent.
 
-3. **Set Your Webhook Environment Variable** (Replace with your actual Discord/Slack webhook URL to receive live notifications):
-   * **PowerShell**:
-     ```powershell
-     $env:ALERT_WEBHOOK_URL="https://discord.com/api/webhooks/your-webhook-id/your-webhook-token"
-     ```
-   * **Command Prompt (CMD)**:
-     ```cmd
-     set ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/your-webhook-id/your-webhook-token
-     ```
+### Windows (America/New_York, `exchange_calendars`)
+
+The engine only runs on **XNYS session days**.
+
+| | SPY | GC=F |
+|---|---|---|
+| Window | XNYS open..close (09:30-16:00, 13:00 on early close) | 08:20-13:30 clipped to the CMES session (ends 13:00 on early close) |
+| Entries allowed | open + 15 min .. close - 30 min | 08:35 .. end - 30 min |
+| Flatten | close - 10 min | end - 10 min |
+| VWAP anchor | open | 08:20 |
+| 1h bars anchored at | :30 | :20 |
+| Max data lag for entries | 3 min | 15 min |
+
+Each symbol is polled from window open - 5 min until close + max lag + 2 min. Event blackouts
+(`event_blackouts.yaml`) block BUYs only.
+
+### Bars and indicators
+
+| Item | Formula |
+|---|---|
+| Closed 1m bar | `ts % 60 == 0` and `ts + 60 <= meta.regularMarketTime`; NaN price rows dropped, NaN volume -> 0 |
+| 5m bar | buckets `[T, T+5m)` aligned to epoch; complete iff `T+5m <= data_time`; O first, H max, L min, C last, V sum |
+| 1h bar | same, offset by the anchor minute; last bin with end <= decision time |
+| EMA(n) | `ewm(span=n, adjust=False, min_periods=n)` |
+| RSI 14 (Wilder) | `ewm(alpha=1/14, adjust=False, min_periods=14)` of gains/losses; 100 if only gains, 50 if flat |
+| MACD 12/26/9 | histogram = MACD - signal |
+| ATR 14 (Wilder) | `ewm(alpha=1/14)` of true range; TR = H - L after a gap > 30 min |
+| Session VWAP | 1m bars from the anchor to T+5m: sum(TP x V) / sum(V), TP = (H+L+C)/3; mean TP if volume is 0 |
+| RVOL | 5m volume / mean 5m volume at the same ET time over the previous 5 sessions (NaN if < 3) |
+| h1 trend | 1h close > EMA20(1h) |
+| Daily regime | completed daily bars only (today's partial bar dropped); SMA200 with a 2% band: ON above SMA x 1.02, OFF below SMA x 0.98, else unchanged; starts OFF |
+
+Indicators run continuously across sessions; only VWAP resets each day.
+
+### Score (0-10, last closed 5m bar)
+
+| Item | Points |
+|---|---|
+| `ema_trend`: EMA9 > EMA21 | 2 |
+| `above_vwap`: close > VWAP | 2 |
+| `macd_hist_pos`: histogram > 0 | 1 |
+| `macd_hist_rising`: histogram above previous bar | 1 |
+| `rsi_zone`: 50 <= RSI <= 70 | 1 |
+| `fresh_trigger`: EMA9 crossed above EMA21, or close crossed above VWAP, within the last 3 bars (today's session) | 1 |
+| `rvol`: RVOL >= 1.2 | 1 |
+| `h1_trend` | 1 |
+
+### Decision
+
+**Flat -> BUY** when score >= 7 and every gate passes; otherwise HOLD with the failed gate names logged:
+`regime_on`, `core` (ema_trend and above_vwap), `in_entry_window`, `fresh` (decision not older than the max
+data lag), `not_blackout`, `no_pending`, `entries_today` (< 2), `cooldown_over` (15 min after an exit, 30 after
+a stop), `rsi_max` (RSI < 75), `atr_sane` (5..80 bps of price), `no_data_jump` (no 1m close-to-close move > 1%
+in the last 30 min), `fx_available`, `insufficient_cash` (cash must exceed the minimum fee).
+
+**Long -> SELL** when score <= 3 (`SIGNAL`) or the bar end reaches the flatten time (`EOD`); else HOLD.
+
+Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; else NEUTRAL.
+
+### Paper fills and risk
+
+- Orders fill at the **open of the next 1m bar** with `ts >= decision time`; a BUY is cancelled if no bar
+  arrives within 3 min.
+- `buy = raw x (1 + slip/1e4 + spread/2e4)`, `sell = raw x (1 - slip/1e4 - spread/2e4)`; slippage 2 bp, spread
+  SPY 1 bp, GC=F 5 bp.
+- risk = max(1.5 x ATR, 10 bp of fill); stop = fill - risk; target = fill + 2R. Breakeven once the highest high
+  reaches fill + 1R, then trail at highest high - 2 x ATR (ATR frozen at entry).
+- On each closed 1m bar while long: stop first (fill at min(stop, open), reason STOP, or TRAIL once raised),
+  else target (TP); then update the high, breakeven and trail. Stop beats target in the same bar.
+- Max 1 position and 2 entries per symbol per day; flatten before the close. A position left open by a dead
+  job is replayed on that day's bars up to the flatten time; if those bars are missing it closes at the next
+  available open as `EOD_LATE`.
+
+### Money: PHP ledger and fees
+
+- Starting equity **PHP 1,000**, split **PHP 500 per symbol**. Prices are USD and converted with the USD/PHP
+  rate (`PHP=X`) fetched at session start. Fractional quantity, 100% of the symbol's cash per entry, no leverage.
+- Fee per side = max(notional x `fee_rate`, `min_fee_php`) = **PHP 25** by default. Quantity is solved so that
+  `qty x fill x fx + fee = cash`.
+- On PHP 500 that is about **5% per side, about 10% per round trip**. This deliberately models the minimum fee
+  a small retail account really pays: a strategy has to clear it to be worth trading with this capital. The
+  gross P/L (after spread and slippage, before fees) is logged too, so the signal quality can be judged
+  separately from the account size. R multiples use gross P/L per unit of risk; `net_r` includes fees.
 
 ---
 
-## Testing Guide (Symmetrical Mock Alerts)
+## Data caveats
 
-Because public exchange APIs enforce strict rate limits, the scanner includes **high-fidelity mock simulation profiles**. You can run these simulated profiles to verify the exact checklist scoring math and test the HTTP webhook notifications instantly.
-
-### 1. Symmetrical Mock Testing (Guaranteed Alerts)
-
-#### Test a BUY Signal Notification
-Forces a high-conviction bullish pullback profile (extreme fear, low RSI, Stochastic RSI cross-up, MACD golden cross, and strong risk/reward) to trigger and send a **9/10 BUY alert**:
-```powershell
-python crypto_scanner.py --coin solana --mock --force-buy
-```
-
-#### Test a SELL Signal Notification
-Forces a high-conviction bearish breakdown profile (extreme greed, overbought RSI, Stochastic RSI cross-down, MACD death cross, and heavy whale exchange inflows) to trigger and send a **10/10 SELL alert**:
-```powershell
-python crypto_scanner.py --coin solana --mock --force-sell
-```
+- **Yahoo Finance chart v8 is unofficial**: no key, no SLA, it can rate-limit (HTTP 429), change format or
+  vanish. The client sends `User-Agent: research-client/1.0` (the default python agent gets 429), fails over
+  query1 -> query2 and retries after 1 s and 3 s.
+- **GC=F is about 10 minutes delayed** on Yahoo, hence the 15-minute max lag for gold entries and the later
+  poll tail. Alerts say "≈10 min delayed".
+- **XAUUSD=X (spot gold) is not available** on Yahoo's chart API, so the futures contract is used.
+- 1m history is limited to 8 days per request (`range=7d` works, `1mo` returns 422). Yahoo sometimes leaves
+  gaps (for example the last minutes of the 2026-11-27 early close have no prices).
+- A failed fetch marks the symbol STALE: no new entries, exits are applied when data returns, and a Discord
+  alert is sent at most every 30 min per symbol.
 
 ---
 
-### 2. Watchlist Mock Scanning
+## Hosting
 
-Runs the mock scanner sequentially across the top 5 coins: `["bitcoin", "ethereum", "solana", "ripple", "binancecoin"]`. 
+- One long GitHub Actions job per trading day (`.github/workflows/scanner.yml`, "SPY-Gold Signal Session"),
+  looping every minute for up to 340 min (job timeout 350).
+- Triggered by **cron-job.org** via `workflow_dispatch` at **minute 10, hours 12-20 UTC, Mon-Fri**. The first
+  trigger that is no more than 15 min before the first window (08:20 ET gold) starts the session; earlier ones
+  exit immediately.
+- **Hot-spare chaining**: the concurrency group `signal-session` queues later triggers behind the running job.
+  When a job reaches its runtime limit it saves state, and the next queued trigger resumes from that state with
+  the same event path. Triggers after the day is over exit at once.
+- Keep the repository **public**: Actions minutes are free for public repos.
+- The job checks out the orphan `data` branch into `_data/` and commits/pushes it (`signals/persist.py`) on
+  every trade, every 60 min and at the end (plus an `if: always()` final step).
 
-*Note: The mock generator hashes the coin names so that each asset evaluates a completely unique synthetic pricing curve and indicator output, preventing identical spammed results.*
-```powershell
-python crypto_scanner.py --watchlist --mock
+## Data branch layout (`data` branch, `_data/` locally)
+
 ```
+state/state.json                      positions, pending orders, day counters, cursors, cash per symbol, FX
+logs/signals/YYYY-MM.csv              every decision (BUY/SELL/HOLD) with all features and failed gates
+logs/trades.csv                       closed paper trades (gross and net PHP, R, MFE/MAE, exit reason)
+logs/runs.csv                         one row per job: counts, fetch errors, max lag per symbol, status
+bars/1m/<SYM>/YYYY-MM-DD.csv          in-window 1m bars (GC=F stored as GC_F)
+reports/latest.md, reports/summary.csv
+```
+
+## Config reference (`config.yaml`)
+
+| Section | Keys |
+|---|---|
+| `data` | source, hosts, user_agent, timeout_s, retry_delays_s, warmup_1m_range, daily_range, poll_overlap_min, fx_symbol, stale_alert_every_min |
+| `instruments.<SYM>` | source_symbols (per source, e.g. `{yahoo: GC=F}`), calendar, window (start/end `session` or HH:MM, entry_delay_min, entry_cutoff_min, flatten_min), h1_offset_min, costs (spread_bps, slippage_bps), max_data_lag_min, lag_note |
+| `regime` | sma_period, band_pct |
+| `indicators` | ema_fast, ema_slow, rsi_period, macd_fast/slow/signal, atr_period, atr_gap_reset_min, rvol_sessions, rvol_min_sessions, h1_ema |
+| `strategy` | weights, buy_score, sell_score, bullish_score, rsi_zone, rsi_max_entry, fresh_lookback_bars, rvol_min, atr_bps_range, data_jump_pct, data_jump_window_min, max_entries_per_day, cooldown_min, cooldown_after_stop_min |
+| `risk` | atr_mult, min_risk_bps, take_profit_r (null disables), breakeven_r, trail_atr_mult |
+| `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min |
+| `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
+| `notify` | digest_every_min, log_channel_prefix, max_chars |
+| `storage` | data_dir |
+
+The config is validated on load; a missing key or out-of-range value stops the job before it trades.
+
+## Running locally
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Windows: .venv\Scripts\pip
+pytest -q                                                               # no network needed
+python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X once; print status and lag
+python run_session.py --mode once --data-dir _data                      # one warm-up + one decision pass
+python run_session.py --mode session --data-dir _data --max-runtime-min 60
+python -m signals.report --data-dir _data                               # rebuild reports/latest.md
+```
+
+Without `ALERT_WEBHOOK_URL` / bot credentials the Discord messages are only logged. Without `PERSIST_GIT=1`
+nothing is committed.
+
+Discord: `ALERT_WEBHOOK_URL` gets BUY / SELL / STALE / ERROR alerts. With `DISCORD_BOT_TOKEN`,
+`DISCORD_GUILD_ID` and `LOG_CATEGORY_ID` the bot posts the session start, an hourly digest and the session end
+summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted.
+
+## Reading the report
+
+`reports/latest.md` is rebuilt at the end of every session:
+
+- **Overall, gross vs net**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
+  (flagged "insufficient sample" below 30 trades, "not significant" if the interval contains 0), profit
+  factor, max drawdown (PHP and cumulative R), % positive days, Sharpe (only with >= 20 trading days).
+- **Breakdowns** by symbol, exit reason, entry hour (ET) and entry score.
+- **Signal quality**: forward returns +15/+30/+60 min (bps, from archived 1m closes) per score bucket (0-3,
+  4-6, 7-10) and for rows that scored >= 7 but failed a gate. If the 7-10 bucket does not beat 0-3, the score
+  is not predictive.
+- **Benchmark**: each day's window buy-and-hold vs the strategy's net P/L.
+
+Gross shows whether the signals work; net shows whether they work for a PHP 500 account with PHP 25 fees.
 
 ---
 
-## Live Market Testing (Actual Exchange Data)
+## Future ideas / reminders
 
-When you are ready to evaluate real-time market data, omit the `--mock` flag. The system will retrieve 250 daily candles and 30 days of hourly ticks from the public CoinGecko API, resample them to 4H bars, query the live Fear & Greed Index API, and run the indicators.
+- **Swing ledger (miranda rules): daily SMA200 ±2% switch + 1h close > EMA20 + RSI<70, hold overnight, stop
+  entry−3×ATR22, exit when switch OFF — run as a second paper ledger for comparison; skipped in v1 by choice.**
+- Short side (SELL to open) for BEARISH regimes.
+- OANDA or broker data source for XAUUSD / US500 (`source_symbols` already maps per source; add a class in
+  `signals/sources.py` and `get_source`).
+- Backtest (v1.1) over Yahoo 5m (60 days) and the archived 1m bars.
+- Swap GC=F for GLD if the ~10 min gold delay turns out to be a problem.
 
-*Pacing Delay: The live scanner enforces an 8-second pacing sleep between sequential API requests to safely navigate public rate-limiting tiers.*
+## Owner TODO (after merge)
 
-## Historical CSV collection
-
-Every successful live scan saves market observations and the resulting decision under `data/history/`:
-
-- `market_candles.csv` stores coin, timeframe, UTC timestamp, price, volume, high, low, and data source. It records closed daily price observations and resampled 4-hour observations. The 4-hour high/low fields are estimates derived from CoinGecko price points, not exchange-reported OHLC candles; daily volume/high/low are blank because this scanner does not fetch them.
-- `scan_decisions.csv` stores scan time, scores, alert states, and the indicator metrics as JSON. Mock scans are marked `mock` so they can be excluded from real-market analysis. The decision metrics also identify the on-chain values as mock configuration; they are not live on-chain data.
-
-Rows are deduplicated by coin, timeframe, and candle timestamp, so the rolling 250-day and 30-day API windows do not get copied into the CSV on every run. Set `CRYPTO_HISTORY_DIR` to choose another local output directory. The generated `data/history/` files are git-ignored.
-
-After each successful GitHub Actions watchlist run, the workflow commits the updated CSVs to `main`, so later hourly runs start with the accumulated history and the files can be viewed in the repository. The workflow requests `contents: write` for its `GITHUB_TOKEN`. Local `data/history/` files remain git-ignored. Locally run `python crypto_scanner.py --watchlist` to collect live history, or `python crypto_scanner.py --coin bitcoin` for one coin. Mock runs only add decision rows and never add synthetic candles to market history.
-
-## Reviewing signal follow-through
-
-After this script is merged and the history-commit workflow has run, sync `main` so the local CSVs match GitHub, then run the analysis script from the project root:
-
-```powershell
-git switch main
-git pull
-.\.venv\Scripts\python.exe analyze_scan_history.py
-```
-
-It matches each successful CoinGecko scan to the first later closed 4-hour candle at or after 4, 12, and 24 hours, allowing up to one additional 4-hour candle for the coarse interval. It writes `data/analysis/forward_returns.csv` (one row per scan and horizon, including pending outcomes) and `data/analysis/analysis_summary.csv` (results by coin, buy/sell score, alert state, and exploratory early-momentum cohort). Use `--history-dir` or `--output-dir` to select different folders.
-
-The early-momentum cohort is exploratory: buy score 4–6, BTC above its 200-day EMA, bullish EMA alignment, and either the existing MACD or volume/OBV condition. It does not change scanner alerts. Outcomes are descriptive price returns, not simulated trading profits; they exclude fees, slippage, position size, and overlapping hourly observations. The summary also reports positive price-return rate separately from directional win rate so a SELL signal is evaluated against falling prices. Wait until forward candles exist before drawing conclusions.
-
-### 1. Scan a Single Live Asset
-Scan **Solana** on real-time market data:
-```powershell
-python crypto_scanner.py --coin solana
-```
-
-Scan **Ethereum** on real-time market data:
-```powershell
-python crypto_scanner.py --coin ethereum
-```
-
-### 2. Scan a Live Watchlist
-Scan all 5 top watchlist assets sequentially on real-time market data:
-```powershell
-python crypto_scanner.py --watchlist
-```
-
-### 3. Live Scan with Position Sizing Overrides
-You can manually override targets, stop losses, and resistance boundaries to stress-test live checklist triggers:
-```powershell
-python crypto_scanner.py --coin solana --target 200 --stop 145 --resistance 205
-```
+1. [ ] Pause the cron-job.org job before merging.
+2. [ ] `git tag crypto-scanner-final <last crypto commit> && git push origin crypto-scanner-final`.
+3. [ ] Create & push the orphan `data` branch: `git switch --orphan data`, add skeleton dirs (`state/`, `logs/`,
+   `bars/`, `reports/` with `.gitkeep` + a README), commit, `git push -u origin data`, switch back to main.
+4. [ ] Merge branch `spy-gold-engine` into main and push.
+5. [ ] Delete the unused `COINGECKO_API_KEY` secret; keep `ALERT_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`,
+   `DISCORD_GUILD_ID`, `LOG_CATEGORY_ID`.
+6. [ ] Actions -> "SPY-Gold Signal Session" -> Run workflow with mode=probe during US market hours; confirm
+   HTTP 200, bar counts, SPY and gold lag in Discord.
+7. [ ] Update cron-job.org: same URL/token, body `{"ref":"main","inputs":{"mode":"session"}}`, schedule
+   minute 10, hours 12-20 UTC, Mon-Fri.
+8. [ ] Each month: fill `event_blackouts.yaml` with CPI / NFP / FOMC dates.
+9. [ ] Watch the first week: `logs/runs.csv`, lag columns, Discord alerts.
+10. [ ] Don't tune parameters until there are >= 30 trades per symbol; review `reports/latest.md`.
+11. [ ] Keep the repo public (free Actions minutes). Committing every 60 days isn't required for
+    `workflow_dispatch`, but keep the repo active.
+12. [ ] Move the crypto code to project-miranda-ai if it isn't there already (the tag keeps it reachable).

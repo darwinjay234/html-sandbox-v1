@@ -1,0 +1,154 @@
+"""Engine over a recorded SPY day (2026-11-25) with a fake source and clock: no network, deterministic."""
+
+import copy
+
+import pandas as pd
+import pytest
+
+from signals.engine import Engine
+from signals.store import Store
+from tests.conftest import BASE_CFG, FakeClock, FakeNotifier, FakeSource, et, fixture_bars, rising_daily
+
+DAY = "2026-11-25"
+SPY_BARS = fixture_bars("spy_7d.json")
+
+
+@pytest.fixture
+def spy_cfg(cfg):
+    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    return cfg
+
+
+@pytest.fixture(scope="module")
+def full_run(tmp_path_factory):
+    """One uninterrupted fixture day, shared by the comparison tests."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    data_dir = tmp_path_factory.mktemp("full")
+    return data_dir, full_day(cfg, data_dir)
+
+
+def make_engine(cfg, data_dir, clock, bars=SPY_BARS, day=DAY):
+    source = FakeSource({"SPY": bars}, {"SPY": rising_daily(day)}, clock)
+    notifier = FakeNotifier()
+    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None)
+    return engine, source, notifier
+
+
+def run_minutes(engine, clock, until: int) -> None:
+    while clock.t + 60 <= until:
+        clock.t += 60
+        engine.on_minute(clock.t)
+
+
+def full_day(cfg, data_dir) -> FakeNotifier:
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    engine, _, notifier = make_engine(cfg, data_dir, clock)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "16:10"))
+    engine.finish()
+    return notifier
+
+
+def read(path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_fixture_day_is_deterministic(spy_cfg, tmp_path, full_run):
+    a, first = full_run
+    full_day(spy_cfg, tmp_path / "b")
+    for name in ("trades.csv", "signals/2026-11.csv"):
+        assert read(a / "logs" / name) == read(tmp_path / "b" / "logs" / name)
+    frame = pd.read_csv(a / "logs" / "trades.csv")
+    assert len(frame) >= 1 and frame["entry_fill"].gt(0).all()
+    signals = pd.read_csv(a / "logs" / "signals" / "2026-11.csv")
+    assert len(signals) == 78                              # every 5m bar 09:30 .. 15:55
+    assert set(signals["action"]) <= {"BUY", "SELL", "HOLD"}
+    assert sum("BUY (paper)" in text for text in first.alerts) == len(frame)
+    assert not any("HOLD" in text for text in first.alerts)
+    assert (a / "reports" / "latest.md").exists()
+    assert (a / "bars" / "1m" / "SPY" / f"{DAY}.csv").exists()
+
+
+def test_split_day_handoff_matches_uninterrupted_run(spy_cfg, tmp_path, full_run):
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    first, _, _ = make_engine(spy_cfg, tmp_path / "split", clock)
+    first.warm_up()
+    run_minutes(first, clock, et(DAY, "12:30") + 3)
+    first.finish()                                         # job hit its runtime limit
+    clock.t += 60
+    second, _, _ = make_engine(spy_cfg, tmp_path / "split", clock)
+    second.warm_up()                                       # the hot-spare job picks up the state
+    run_minutes(second, clock, et(DAY, "16:10"))
+    second.finish()
+    for name in ("trades.csv", "signals/2026-11.csv"):
+        assert read(tmp_path / "split" / "logs" / name) == read(full_run[0] / "logs" / name)
+
+
+def test_crash_with_open_position_replays_missed_stop(spy_cfg, tmp_path):
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "12:12") + 3)
+    pos = engine.state["symbols"]["SPY"]["position"]
+    assert pos is not None, "fixture day should hold a position at 12:12 ET"
+    del engine                                             # crash: no finish()
+
+    crash_bar = et(DAY, "12:15")
+    bars = SPY_BARS.copy()
+    hit = bars["ts"] == crash_bar
+    bars.loc[hit, "low"] = pos["stop"] - 1.0              # a missed bar that pierces the stop
+    clock.t = et(DAY, "12:40") + 3
+    restarted, _, notifier = make_engine(spy_cfg, tmp_path, clock, bars=bars)
+    restarted.warm_up()
+    trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
+    assert len(trades) == 1
+    trade = trades.iloc[0]
+    assert trade["exit_reason"] == "STOP"
+    assert trade["exit_ts"] == "2026-11-25T17:15:00Z"
+    raw = min(pos["stop"], float(bars.loc[hit, "open"].iloc[0]))
+    assert trade["exit_fill"] == pytest.approx(raw * (1 - 2e-4 - 1e-4 / 2))
+    assert restarted.state["symbols"]["SPY"]["position"] is None
+    assert any("SELL (paper) SPY" in text for text in notifier.alerts)
+
+
+def test_position_from_prior_day_is_closed_on_that_days_bars(spy_cfg, tmp_path):
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "12:12") + 3)
+    assert engine.state["symbols"]["SPY"]["position"] is not None
+    del engine                                             # job died, nothing ran for the rest of the day
+
+    clock.t = et("2026-11-27", "09:25") + 3
+    nextday, _, _ = make_engine(spy_cfg, tmp_path, clock, day="2026-11-27")
+    nextday.warm_up()
+    trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
+    assert len(trades) == 1
+    assert trades["exit_ts"].iloc[0].startswith(DAY)        # replayed on 11-25 bars, not today's open
+    state = nextday.state["symbols"]["SPY"]
+    assert state["position"] is None and state["entries_today"] == 0 and state["day"] == "2026-11-27"
+
+
+def test_fetch_failure_marks_stale_and_alerts_once_per_30_min(spy_cfg, tmp_path):
+    clock = FakeClock(et(DAY, "10:00") + 3)
+    engine, source, notifier = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    source.fail.add("SPY")
+    run_minutes(engine, clock, et(DAY, "10:40") + 3)
+    stale = [text for text in notifier.alerts if text.startswith("**STALE SPY")]
+    assert engine.stale["SPY"] and len(stale) == 2         # 10:01 and 10:31
+    source.fail.clear()
+    run_minutes(engine, clock, et(DAY, "10:42") + 3)
+    assert not engine.stale["SPY"]
+    assert engine.state["symbols"]["SPY"]["last_decision"] == et(DAY, "10:35")
+
+
+def test_reprocessing_is_idempotent(spy_cfg, tmp_path):
+    clock = FakeClock(et(DAY, "11:00") + 3)
+    engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    before = read(tmp_path / "logs" / "signals" / "2026-11.csv")
+    engine.process_new_bars("SPY")
+    engine.on_minute(clock.t)                              # same minute again: same bars
+    assert read(tmp_path / "logs" / "signals" / "2026-11.csv") == before

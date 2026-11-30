@@ -1,4 +1,4 @@
-# Virtual Environment
+# Virtual environment
 venv/
 .venv/
 ENV/
@@ -9,13 +9,13 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
 
-# Local Workspace Chat History (strictly kept local)
+# Local workspace chat history (strictly kept local)
 chat_history.md
 
-# Locally collected market and scan history
-data/history/
-data/analysis/
+# Signal data directory (the orphan `data` branch is checked out here in CI)
+_data/
 
 # System configuration folders
 .antigravitycli/
