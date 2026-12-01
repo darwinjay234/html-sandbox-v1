@@ -1,27 +1,60 @@
 {
-  "fx_rate": 63.6349983215332,
-  "symbols": {
+  "accounts": {
+    "active": {
+      "GC=F": {
+        "cash_php": 500.0,
+        "cooldown_until": null,
+        "day": "2026-12-01",
+        "entries_today": 0,
+        "losses_today": 0,
+        "pending": null,
+        "position": null,
+        "trade_seq": 0
+      },
+      "SPY": {
+        "cash_php": 500.0,
+        "cooldown_until": null,
+        "day": "2026-12-01",
+        "entries_today": 0,
+        "losses_today": 0,
+        "pending": null,
+        "position": null,
+        "trade_seq": 0
+      }
+    },
+    "careful": {
+      "GC=F": {
+        "cash_php": 500.0,
+        "cooldown_until": null,
+        "day": "2026-12-01",
+        "entries_today": 0,
+        "losses_today": 0,
+        "pending": null,
+        "position": null,
+        "trade_seq": 0
+      },
+      "SPY": {
+        "cash_php": 500.0,
+        "cooldown_until": null,
+        "day": "2026-12-01",
+        "entries_today": 0,
+        "losses_today": 0,
+        "pending": null,
+        "position": null,
+        "trade_seq": 0
+      }
+    }
+  },
+  "cursors": {
     "GC=F": {
-      "cash_php": 500.0,
-      "cooldown_until": null,
-      "day": "2026-11-30",
-      "entries_today": 0,
       "last_decision": 1796063100,
-      "last_ts": 1796071980,
-      "pending": null,
-      "position": null,
-      "trade_seq": 0
+      "last_ts": 1796130840
     },
     "SPY": {
-      "cash_php": 500.0,
-      "cooldown_until": null,
-      "day": "2026-11-30",
-      "entries_today": 0,
       "last_decision": 1796072100,
-      "last_ts": 1796072340,
-      "pending": null,
-      "position": null,
-      "trade_seq": 0
+      "last_ts": 1796072340
     }
-  }
+  },
+  "fx_rate": 63.72700119018555,
+  "version": 2
 }
