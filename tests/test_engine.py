@@ -2,17 +2,31 @@
 
 import copy
 import json
+import shutil
 
 import pandas as pd
 import pytest
 
 from signals import dashboard
 from signals.engine import Engine
-from signals.store import Store
-from tests.conftest import BASE_CFG, FakeClock, FakeNotifier, FakeSource, et, fixture_bars, rising_daily
+from signals.store import SIGNAL_COLUMNS, Store
+from tests.conftest import BASE_CFG, FIXTURES, FakeClock, FakeNotifier, FakeSource, et, fixture_bars, rising_daily
 
 DAY = "2026-11-25"
 SPY_BARS = fixture_bars("spy_7d.json")
+GOLDEN_SIGNAL_COLUMNS = SIGNAL_COLUMNS[:23]          # the v1 columns, before accounts existed
+
+
+def mirrored(bars: pd.DataFrame, pivot: float = 1400.0) -> pd.DataFrame:
+    """Price-mirrored bars (p -> pivot - p): every long setup of the fixture becomes a short setup."""
+    out = bars.copy()
+    out["open"], out["close"] = pivot - bars["open"], pivot - bars["close"]
+    out["high"], out["low"] = pivot - bars["low"], pivot - bars["high"]
+    return out
+
+
+def careful(state: dict, symbol: str = "SPY") -> dict:
+    return state["accounts"]["careful"][symbol]
 
 
 @pytest.fixture
@@ -30,6 +44,15 @@ def full_run(tmp_path_factory):
     return data_dir, full_day(cfg, data_dir)
 
 
+@pytest.fixture(scope="module")
+def mirror_run(tmp_path_factory):
+    """The fixture day mirrored in price, so the Active account shorts it."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    data_dir = tmp_path_factory.mktemp("mirror")
+    return data_dir, full_day(cfg, data_dir, mirrored(SPY_BARS))
+
+
 def make_engine(cfg, data_dir, clock, bars=SPY_BARS, day=DAY):
     source = FakeSource({"SPY": bars}, {"SPY": rising_daily(day)}, clock)
     notifier = FakeNotifier()
@@ -43,9 +66,9 @@ def run_minutes(engine, clock, until: int) -> None:
         engine.on_minute(clock.t)
 
 
-def full_day(cfg, data_dir) -> FakeNotifier:
+def full_day(cfg, data_dir, bars=SPY_BARS) -> FakeNotifier:
     clock = FakeClock(et(DAY, "09:20") + 3)
-    engine, _, notifier = make_engine(cfg, data_dir, clock)
+    engine, _, notifier = make_engine(cfg, data_dir, clock, bars=bars)
     engine.warm_up()
     run_minutes(engine, clock, et(DAY, "16:10"))
     engine.finish()
@@ -64,9 +87,10 @@ def test_fixture_day_is_deterministic(spy_cfg, tmp_path, full_run):
     frame = pd.read_csv(a / "logs" / "trades.csv")
     assert len(frame) >= 1 and frame["entry_fill"].gt(0).all()
     signals = pd.read_csv(a / "logs" / "signals" / "2026-11.csv")
-    assert len(signals) == 78                              # every 5m bar 09:30 .. 15:55
-    assert set(signals["action"]) <= {"BUY", "SELL", "HOLD"}
-    assert sum("BUY (paper)" in text for text in first.alerts) == len(frame)
+    assert len(signals) == 2 * 78                          # every 5m bar 09:30 .. 15:55, one row per account
+    assert signals.groupby("decision_ts")["account"].apply(lambda names: sorted(names) == ["active", "careful"]).all()
+    assert set(signals["action"]) <= {"BUY", "SELL", "SHORT", "COVER", "HOLD"}
+    assert sum(("BUY (paper)" in text) or ("SHORT (paper)" in text) for text in first.alerts) == len(frame)
     assert not any("HOLD" in text for text in first.alerts)
     assert (a / "reports" / "latest.md").exists()
     assert (a / "bars" / "1m" / "SPY" / f"{DAY}.csv").exists()
@@ -92,7 +116,7 @@ def test_crash_with_open_position_replays_missed_stop(spy_cfg, tmp_path):
     engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
     engine.warm_up()
     run_minutes(engine, clock, et(DAY, "12:12") + 3)
-    pos = engine.state["symbols"]["SPY"]["position"]
+    pos = careful(engine.state)["position"]
     assert pos is not None, "fixture day should hold a position at 12:12 ET"
     del engine                                             # crash: no finish()
 
@@ -104,13 +128,13 @@ def test_crash_with_open_position_replays_missed_stop(spy_cfg, tmp_path):
     restarted, _, notifier = make_engine(spy_cfg, tmp_path, clock, bars=bars)
     restarted.warm_up()
     trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
-    assert len(trades) == 1
-    trade = trades.iloc[0]
+    assert len(trades) == 2 and set(trades["exit_reason"]) == {"STOP"}   # both accounts were long
+    trade = trades[trades["account"] == "careful"].iloc[0]
     assert trade["exit_reason"] == "STOP"
     assert trade["exit_ts"] == "2026-11-25T17:15:00Z"
     raw = min(pos["stop"], float(bars.loc[hit, "open"].iloc[0]))
     assert trade["exit_fill"] == pytest.approx(raw * (1 - 2e-4 - 1e-4 / 2))
-    assert restarted.state["symbols"]["SPY"]["position"] is None
+    assert careful(restarted.state)["position"] is None
     assert any("SELL (paper) SPY" in text for text in notifier.alerts)
 
 
@@ -119,17 +143,19 @@ def test_position_from_prior_day_is_closed_on_that_days_bars(spy_cfg, tmp_path):
     engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
     engine.warm_up()
     run_minutes(engine, clock, et(DAY, "12:12") + 3)
-    assert engine.state["symbols"]["SPY"]["position"] is not None
+    assert careful(engine.state)["position"] is not None
     del engine                                             # job died, nothing ran for the rest of the day
 
     clock.t = et("2026-11-27", "09:25") + 3
     nextday, _, _ = make_engine(spy_cfg, tmp_path, clock, day="2026-11-27")
     nextday.warm_up()
     trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
-    assert len(trades) == 1
-    assert trades["exit_ts"].iloc[0].startswith(DAY)        # replayed on 11-25 bars, not today's open
-    state = nextday.state["symbols"]["SPY"]
-    assert state["position"] is None and state["entries_today"] == 0 and state["day"] == "2026-11-27"
+    assert len(trades) == 2 and set(trades["account"]) == {"careful", "active"}
+    assert trades["exit_ts"].str.startswith(DAY).all()      # replayed on 11-25 bars, not today's open
+    for name in ("careful", "active"):
+        state = nextday.state["accounts"][name]["SPY"]
+        assert state["position"] is None and state["entries_today"] == 0 and state["losses_today"] == 0
+        assert state["day"] == "2026-11-27"
 
 
 def test_fetch_failure_marks_stale_and_alerts_once_per_30_min(spy_cfg, tmp_path):
@@ -143,7 +169,7 @@ def test_fetch_failure_marks_stale_and_alerts_once_per_30_min(spy_cfg, tmp_path)
     source.fail.clear()
     run_minutes(engine, clock, et(DAY, "10:42") + 3)
     assert not engine.stale["SPY"]
-    assert engine.state["symbols"]["SPY"]["last_decision"] == et(DAY, "10:35")
+    assert engine.state["cursors"]["SPY"]["last_decision"] == et(DAY, "10:35")
 
 
 def test_reprocessing_is_idempotent(spy_cfg, tmp_path):
@@ -183,3 +209,84 @@ def test_dashboard_failure_does_not_block_checkpoint(spy_cfg, tmp_path, monkeypa
     engine.warm_up()
     engine._checkpoint("test")
     assert calls == [(str(tmp_path), "test")]
+
+
+# ----- Careful golden output and the second (Active) account ----------------------------------------------
+def careful_rows(data_dir):
+    trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+    signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv", dtype=str, keep_default_na=False)
+    return (trades[trades["account"] == "careful"].reset_index(drop=True),
+            signals[signals["account"] == "careful"][GOLDEN_SIGNAL_COLUMNS].reset_index(drop=True))
+
+
+def assert_same_trades(actual: pd.DataFrame, expected: pd.DataFrame) -> None:
+    """Same rows and columns; floats equal to 1e-12 (cash_back is now notional + gross - fee: last-digit noise)."""
+    actual = actual[expected.columns]
+    assert actual.shape == expected.shape
+    for column in expected.columns:
+        if pd.api.types.is_float_dtype(expected[column]):
+            assert actual[column].to_numpy() == pytest.approx(expected[column].to_numpy(), rel=1e-12), column
+        else:
+            assert actual[column].tolist() == expected[column].tolist(), column
+
+
+def test_careful_output_matches_golden_run(full_run):
+    """The golden files were written by the single-account engine before the Active account existed."""
+    trades, signals = careful_rows(full_run[0])
+    assert_same_trades(trades, pd.read_csv(FIXTURES / "careful_golden_trades.csv"))
+    golden = pd.read_csv(FIXTURES / "careful_golden_signals.csv", dtype=str, keep_default_na=False)
+    assert signals.equals(golden)
+
+
+def test_active_cannot_change_careful(spy_cfg, tmp_path, full_run):
+    alone = copy.deepcopy(spy_cfg)
+    alone["accounts"] = {"careful": alone["accounts"]["careful"]}
+    full_day(alone, tmp_path)
+    trades, signals = careful_rows(tmp_path)
+    both_trades, both_signals = careful_rows(full_run[0])
+    assert trades.equals(both_trades) and signals.equals(both_signals)
+
+
+def test_active_shorts_the_mirrored_day(mirror_run):
+    data_dir, notifier = mirror_run
+    trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+    active = trades[trades["account"] == "active"]
+    assert (active["side"] == "SHORT").any()
+    assert active["trade_id"].str.startswith("SPY-20261125-A").all() and trades["trade_id"].is_unique
+    exits = active["exit_ts"].map(lambda text: pd.Timestamp(text).timestamp())
+    assert ((exits <= et(DAY, "15:50")) | active["exit_reason"].isin(["EOD", "EOD_LATE"])).all()
+    assert any(text.startswith("**[ACTIVE] SHORT (paper) SPY**") for text in notifier.alerts)
+    assert any(text.startswith("**[ACTIVE] COVER (paper) SPY**") for text in notifier.alerts)
+    signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv")
+    shorts = signals[(signals["account"] == "active") & (signals["action"] == "SHORT")]
+    assert len(shorts) == (active["side"] == "SHORT").sum()
+
+
+def test_mirrored_split_day_matches(spy_cfg, tmp_path, mirror_run):
+    bars = mirrored(SPY_BARS)
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    first, _, _ = make_engine(spy_cfg, tmp_path, clock, bars=bars)
+    first.warm_up()
+    run_minutes(first, clock, et(DAY, "12:15") + 3)
+    assert first.state["accounts"]["active"]["SPY"]["position"]["side"] == "SHORT"   # short at the handoff
+    first.finish()
+    clock.t += 60
+    second, _, _ = make_engine(spy_cfg, tmp_path, clock, bars=bars)
+    second.warm_up()
+    run_minutes(second, clock, et(DAY, "16:10"))
+    second.finish()
+    for name in ("trades.csv", "signals/2026-11.csv"):
+        assert read(tmp_path / "logs" / name) == read(mirror_run[0] / "logs" / name)
+
+
+def test_v1_state_migrates_on_warm_up(spy_cfg, tmp_path):
+    (tmp_path / "state").mkdir(parents=True)
+    shutil.copy(FIXTURES / "state_v1.json", tmp_path / "state" / "state.json")    # real data-branch state
+    clock = FakeClock(et(DAY, "10:00") + 3)
+    engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    saved = json.loads(read(tmp_path / "state" / "state.json"))
+    assert saved["version"] == 2 and "symbols" not in saved
+    assert saved["cursors"]["SPY"]["last_ts"] == 1796072340
+    assert set(saved["accounts"]) == {"careful", "active"}
+    assert saved["accounts"]["careful"]["SPY"]["day"] == DAY and saved["accounts"]["active"]["SPY"]["cash_php"] == 500

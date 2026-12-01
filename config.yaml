@@ -57,6 +57,7 @@ indicators:
   rvol_sessions: 5
   rvol_min_sessions: 3
   h1_ema: 20
+  opening_range_min: 30                # first 30 min of the window = opening range (Active's range-break gate)
 
 strategy:
   weights:
@@ -94,6 +95,25 @@ paper:
   fee_rate: 0.0
   min_fee_php: 25                      # per side; ~10% round trip on PHP 500 (small-account broker minimum)
   fill_timeout_min: 3
+  min_fee_scenario_php: 25             # report/alerts: "what if PHP 25/side" for accounts that pay no fee
+
+# Paper accounts traded side by side on the same bars. The top-level strategy/risk/paper sections are the
+# Careful account; every other account lists only the settings it changes (shallow merge per section).
+accounts:
+  careful: {label: Careful, id_tag: ""}
+  active:
+    label: Active
+    id_tag: A                          # trade ids SPY-20261125-A1
+    strategy:
+      sides: [LONG, SHORT]
+      regime_gate: false               # daily regime is shown but does not block entries
+      range_break_gate: true           # LONG needs close > opening-range high, SHORT close < low
+      entry_score_schedule: [[0, 7], [120, 6]]   # [minutes after entry start, min score]; first entry only
+      max_entries_per_day: 2
+      max_losses_per_day: 1
+      time_stop_min: 60                # exit after 60 min if not in profit and not at breakeven
+    risk: {min_risk_bps: 20}
+    paper: {min_fee_php: 0}
 
 schedule:
   timezone: America/New_York

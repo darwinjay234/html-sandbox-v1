@@ -15,7 +15,7 @@ REQUIRED = {
     "instruments": [],
     "regime": ["sma_period", "band_pct"],
     "indicators": ["ema_fast", "ema_slow", "rsi_period", "macd_fast", "macd_slow", "macd_signal", "atr_period",
-                   "atr_gap_reset_min", "rvol_sessions", "rvol_min_sessions", "h1_ema"],
+                   "atr_gap_reset_min", "rvol_sessions", "rvol_min_sessions", "h1_ema", "opening_range_min"],
     "strategy": ["weights", "buy_score", "sell_score", "bullish_score", "rsi_zone", "rsi_max_entry",
                  "fresh_lookback_bars", "rvol_min", "atr_bps_range", "data_jump_pct", "data_jump_window_min",
                  "max_entries_per_day", "cooldown_min", "cooldown_after_stop_min"],
@@ -34,6 +34,14 @@ WEIGHT_KEYS = ["ema_trend", "above_vwap", "macd_hist_pos", "macd_hist_rising", "
 LEVEL_KEYS = ["sessions", "pivot_bars", "cluster_atr", "min_touches", "min_separation_atr", "per_side"]
 CHANNEL_KEYS = ["bars", "min_bars", "stdev_mult"]
 TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+ACCOUNT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+ACCOUNT_KEYS = {"label", "id_tag", "strategy", "risk", "paper"}
+SIDES = {"LONG", "SHORT"}
+# Account-only strategy settings; these defaults are the Careful rules (long only, regime gated).
+STRATEGY_EXTRAS = {"sides": ["LONG"], "regime_gate": True, "range_break_gate": False, "entry_score_schedule": None,
+                   "max_losses_per_day": None, "time_stop_min": None}
+OVERRIDE_KEYS = {"strategy": set(REQUIRED["strategy"]) | set(STRATEGY_EXTRAS), "risk": set(REQUIRED["risk"]),
+                 "paper": set(REQUIRED["paper"]) | {"min_fee_scenario_php"}}
 
 
 def load_config(path: str | Path = "config.yaml") -> dict:
@@ -54,6 +62,79 @@ def _require(section: dict, keys: list[str], where: str) -> None:
 def _positive(value, where: str) -> None:
     if not isinstance(value, (int, float)) or value <= 0:
         raise ValueError(f"config {where} must be a positive number (got {value!r})")
+
+
+def resolve_accounts(cfg: dict) -> dict:
+    """{name: {name, label, id_tag, strategy, risk, paper}}: each account's overrides on top of the top-level sections."""
+    raw = cfg.get("accounts") or {"careful": {}}
+    accounts = {}
+    for name, spec in raw.items():
+        spec = spec or {}
+        accounts[name] = {
+            "name": name, "label": str(spec.get("label", name.capitalize())), "id_tag": str(spec.get("id_tag") or ""),
+            "strategy": {**STRATEGY_EXTRAS, **cfg["strategy"], **(spec.get("strategy") or {})},
+            "risk": {**cfg["risk"], **(spec.get("risk") or {})},
+            "paper": {**cfg["paper"], **(spec.get("paper") or {})},
+        }
+    return accounts
+
+
+def _check_accounts(raw) -> None:
+    """Names, allowed keys and unique trade id tags of the `accounts` section."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("config accounts must be a non-empty mapping")
+    tags = []
+    for name, spec in raw.items():
+        spec = spec or {}
+        if not isinstance(name, str) or not ACCOUNT_RE.match(name):
+            raise ValueError(f"config accounts: name {name!r} must match {ACCOUNT_RE.pattern}")
+        if not isinstance(spec, dict) or set(spec) - ACCOUNT_KEYS:
+            raise ValueError(f"config accounts.{name}: allowed keys are {', '.join(sorted(ACCOUNT_KEYS))}")
+        for section, allowed in OVERRIDE_KEYS.items():
+            override = spec.get(section) or {}
+            unknown = set(override) - allowed if isinstance(override, dict) else {"(not a mapping)"}
+            if unknown:
+                raise ValueError(f"config accounts.{name}.{section} has unknown keys: {', '.join(sorted(unknown))}")
+        tags.append(str(spec.get("id_tag") or ""))
+    if len(set(tags)) != len(tags):
+        raise ValueError("config accounts: id_tag must be unique per account")
+
+
+def _check_strategy(strat: dict, where: str) -> None:
+    total = sum(strat["weights"].values())
+    if not 0 <= strat["sell_score"] < strat["buy_score"] <= total:
+        raise ValueError(f"config {where}.strategy: need 0 <= sell_score < buy_score <= total weight")
+    if len(strat["rsi_zone"]) != 2 or len(strat["atr_bps_range"]) != 2:
+        raise ValueError(f"config {where}.strategy.rsi_zone and atr_bps_range must be [low, high]")
+    sides = strat["sides"]
+    if not isinstance(sides, list) or not sides or not set(sides) <= SIDES or len(set(sides)) != len(sides):
+        raise ValueError(f"config {where}.strategy.sides must be a non-empty list of LONG / SHORT")
+    schedule = strat["entry_score_schedule"]
+    if schedule is not None:
+        tiers = [tuple(tier) for tier in schedule] if isinstance(schedule, list) else []
+        minutes = [tier[0] for tier in tiers if len(tier) == 2]
+        if (not tiers or len(minutes) != len(tiers) or minutes != sorted(minutes) or min(minutes) < 0
+                or not all(strat["sell_score"] < score <= total for _, score in tiers)):
+            raise ValueError(f"config {where}.strategy.entry_score_schedule must be [[minutes, score], ...] sorted "
+                             "by minutes >= 0 with sell_score < score <= total weight")
+    if strat["max_losses_per_day"] is not None and not (isinstance(strat["max_losses_per_day"], int)
+                                                        and strat["max_losses_per_day"] >= 1):
+        raise ValueError(f"config {where}.strategy.max_losses_per_day must be null or >= 1")
+    if strat["time_stop_min"] is not None:
+        _positive(strat["time_stop_min"], f"{where}.strategy.time_stop_min")
+
+
+def _check_risk(risk: dict, where: str) -> None:
+    for key in ("atr_mult", "breakeven_r", "trail_atr_mult"):
+        _positive(risk[key], f"{where}.risk.{key}")
+    if risk["take_profit_r"] is not None:
+        _positive(risk["take_profit_r"], f"{where}.risk.take_profit_r")
+
+
+def _check_paper(paper: dict, where: str) -> None:
+    _positive(paper["starting_equity_php_per_symbol"], f"{where}.paper.starting_equity_php_per_symbol")
+    if paper["fee_rate"] < 0 or paper["min_fee_php"] < 0 or paper.get("min_fee_scenario_php", 0) < 0:
+        raise ValueError(f"config {where}.paper fees must be >= 0")
 
 
 def validate_config(cfg: dict) -> None:
@@ -93,23 +174,15 @@ def validate_config(cfg: dict) -> None:
         raise ValueError("config indicators.rvol_min_sessions must not exceed rvol_sessions")
     _positive(cfg["regime"]["sma_period"], "regime.sma_period")
 
-    strat = cfg["strategy"]
-    _require(strat["weights"], WEIGHT_KEYS, "strategy.weights")
-    if not 0 <= strat["sell_score"] < strat["buy_score"] <= sum(strat["weights"].values()):
-        raise ValueError("config strategy: need 0 <= sell_score < buy_score <= total weight")
-    if len(strat["rsi_zone"]) != 2 or len(strat["atr_bps_range"]) != 2:
-        raise ValueError("config strategy.rsi_zone and atr_bps_range must be [low, high]")
+    _require(cfg["strategy"]["weights"], WEIGHT_KEYS, "strategy.weights")
+    _check_accounts(cfg.get("accounts") or {"careful": {}})
 
-    risk = cfg["risk"]
-    for key in ("atr_mult", "breakeven_r", "trail_atr_mult"):
-        _positive(risk[key], f"risk.{key}")
-    if risk["take_profit_r"] is not None:
-        _positive(risk["take_profit_r"], "risk.take_profit_r")
+    for account in resolve_accounts(cfg).values():
+        where = f"accounts.{account['name']}"
+        _check_strategy(account["strategy"], where)
+        _check_risk(account["risk"], where)
+        _check_paper(account["paper"], where)
 
-    paper = cfg["paper"]
-    _positive(paper["starting_equity_php_per_symbol"], "paper.starting_equity_php_per_symbol")
-    if paper["fee_rate"] < 0 or paper["min_fee_php"] < 0:
-        raise ValueError("config paper fees must be >= 0")
     _positive(cfg["schedule"]["max_runtime_min"], "schedule.max_runtime_min")
     if cfg["notify"]["max_chars"] > 2000:
         raise ValueError("config notify.max_chars must be <= 2000 (Discord limit)")

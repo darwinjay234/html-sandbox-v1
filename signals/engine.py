@@ -3,6 +3,9 @@
 Per symbol, new 1m bars become BAR events and newly completed in-window 5m buckets become DECIDE events at
 T+5m; events run in time order (DECIDE before a BAR with the same timestamp). Live polling, warm-up and
 restart backfill all use this one path, and state (last_ts / last_decision) makes it idempotent.
+
+Several paper accounts (config `accounts`, e.g. Careful and Active) trade the same bars: features are computed
+once per decision, then each account decides and fills on its own ledger. The bar cursors are shared.
 """
 
 from __future__ import annotations
@@ -12,7 +15,8 @@ import time
 
 from signals import dashboard, notify, report
 from signals.bars import completed_5m_buckets, merge_bars
-from signals.paper import close_position, intrabar_exit, open_long, update_trailing
+from signals.config import resolve_accounts
+from signals.paper import close_position, equity_php, intrabar_exit, open_position, side_of, update_trailing
 from signals.persist import git_checkpoint
 from signals.regime import Regime, daily_regime
 from signals.sessions import (active_blackout, day_windows, et_date, et_epoch, fmt_et, load_blackouts,
@@ -24,7 +28,8 @@ from signals.strategy import compute_features, decide
 LOGGER = logging.getLogger(__name__)
 KEEP_DAYS = 8
 OFF = Regime(False, float("nan"), float("nan"), float("nan"))
-PENDING_FEATURES = ["bar_ts", "regime_on", "regime_close", "sma200", "pct_vs_sma"]
+PENDING_FEATURES = ["bar_ts", "regime_on", "regime_close", "sma200", "pct_vs_sma", "or_high", "or_low"]
+ENTRY_SIDE = {"BUY": "LONG", "SHORT": "SHORT"}
 
 
 def _round(value):
@@ -37,14 +42,16 @@ class Engine:
         self.cfg, self.source, self.store, self.notifier, self.clock = cfg, source, store, notifier, clock
         self.checkpoint, self.announce, self.mode = checkpoint, announce, mode
         self.symbols = list(cfg["instruments"])
+        self.accounts = resolve_accounts(cfg)
+        pairs = [(name, symbol) for name in self.accounts for symbol in self.symbols]
         self.bars = {symbol: empty_bars() for symbol in self.symbols}
         self.data_time: dict[str, int | None] = dict.fromkeys(self.symbols)
         self.regimes = dict.fromkeys(self.symbols, OFF)
         self.stale = dict.fromkeys(self.symbols, False)
         self.last_stale_alert: dict[str, float | None] = dict.fromkeys(self.symbols)
-        self.last_eval: dict[str, tuple | None] = dict.fromkeys(self.symbols)
+        self.last_eval: dict[tuple, tuple | None] = dict.fromkeys(pairs)    # (account, symbol) -> (features, out)
         self.max_lag = dict.fromkeys(self.symbols, 0.0)
-        self.trades_today: dict[str, list] = {symbol: [] for symbol in self.symbols}
+        self.trades_today: dict[tuple, list] = {pair: [] for pair in pairs}
         self.counts = {"decisions": 0, "buys": 0, "sells": 0, "fetch_errors": 0}
         self.state: dict = {}
         self.windows: dict = {}
@@ -64,12 +71,14 @@ class Engine:
         self.keep_from = et_epoch(self.today, "00:00") - KEEP_DAYS * 86400
         self.windows = day_windows(self.today, self.cfg)
         self.blackouts = load_blackouts(self.cfg["schedule"]["event_blackouts_file"])
-        self.state = self.store.load_state(self.symbols, self.cfg["paper"]["starting_equity_php_per_symbol"])
+        cash = {name: acc["paper"]["starting_equity_php_per_symbol"] for name, acc in self.accounts.items()}
+        self.state = self.store.load_state(self.symbols, cash)
         self.fx = self._fetch_fx()
         for symbol in self.symbols:
-            st = self.state["symbols"][symbol]
-            if st["day"] != self.today.isoformat():
-                st.update(day=self.today.isoformat(), entries_today=0)
+            for name in self.accounts:
+                st = self._ledger(name, symbol)
+                if st["day"] != self.today.isoformat():
+                    st.update(day=self.today.isoformat(), entries_today=0, losses_today=0)
             try:
                 daily = self.source.fetch_daily(self._source_symbol(symbol), self.cfg["data"]["daily_range"])
                 self.regimes[symbol] = daily_regime(daily, self.today, self.cfg["regime"]["sma_period"],
@@ -110,6 +119,9 @@ class Engine:
         self._checkpoint("Signal session end")
 
     # ----- data ------------------------------------------------------------------------------------------
+    def _ledger(self, name: str, symbol: str) -> dict:
+        return self.state["accounts"][name][symbol]
+
     def _source_symbol(self, symbol: str) -> str:
         return self.cfg["instruments"][symbol]["source_symbols"][self.source.name]
 
@@ -165,126 +177,144 @@ class Engine:
     # ----- events ----------------------------------------------------------------------------------------
     def process_new_bars(self, symbol: str) -> None:
         """Run BAR and DECIDE events newer than the saved cursors, in time order."""
-        st, bars, data_time = self.state["symbols"][symbol], self.bars[symbol], self.data_time[symbol]
+        cursor, bars, data_time = self.state["cursors"][symbol], self.bars[symbol], self.data_time[symbol]
         if bars.empty or data_time is None:
             return
-        new = bars if st["last_ts"] is None else bars.loc[bars["ts"] > st["last_ts"]]
+        new = bars if cursor["last_ts"] is None else bars.loc[bars["ts"] > cursor["last_ts"]]
         events = [(int(row.ts), 1, row._asdict()) for row in new.itertuples(index=False)]
         window = self.windows.get(symbol)
         if window:
             buckets = completed_5m_buckets(bars.loc[bars["ts"] >= window.open], data_time)["ts"]
-            last = st["last_decision"] if st["last_decision"] is not None else -1
+            last = cursor["last_decision"] if cursor["last_decision"] is not None else -1
             due = buckets[(buckets >= window.open) & (buckets + 300 <= window.close) & (buckets > last)]
             events += [(int(ts) + 300, 0, int(ts)) for ts in due]
         for _, kind, payload in sorted(events, key=lambda event: (event[0], event[1])):
             if kind == 0:
                 self._decide(symbol, payload)
             else:
-                self._on_bar(symbol, payload)
-                st["last_ts"] = int(payload["ts"])
+                for name in self.accounts:
+                    self._on_bar(name, symbol, payload)
+                cursor["last_ts"] = int(payload["ts"])
         if events:
             self.store.save_state(self.state)
 
     def _decide(self, symbol: str, bar_ts: int) -> None:
-        st, inst, strat = self.state["symbols"][symbol], self.cfg["instruments"][symbol], self.cfg["strategy"]
-        window, decision_ts = self.windows[symbol], bar_ts + 300
-        st["last_decision"] = bar_ts
+        inst, window, decision_ts = self.cfg["instruments"][symbol], self.windows[symbol], bar_ts + 300
+        self.state["cursors"][symbol]["last_decision"] = bar_ts
         features = compute_features(self.bars[symbol], decision_ts, window, inst, self.cfg, self.regimes[symbol])
         if features is None:
             return
         now = self.clock()
-        pending = st["pending"]
-        ctx = {"in_position": st["position"] is not None, "pending": pending is not None,
-               "entries_today": st["entries_today"], "cooldown_until": st["cooldown_until"],
-               "blackout": active_blackout(self.blackouts, decision_ts), "now": now, "window": window,
-               "max_data_lag_min": inst["max_data_lag_min"], "cash_php": st["cash_php"],
-               "min_fee_php": self.cfg["paper"]["min_fee_php"], "fx": self.fx}
-        out = decide(features, ctx, strat)
-        if out["action"] == "BUY":
-            st["pending"] = {"side": "BUY", "decision_ts": decision_ts, "atr": features["atr"],
-                             "lag_s": now - decision_ts, "score": out["score"], "parts": out["parts"],
-                             "features": {key: features[key] for key in PENDING_FEATURES}}
-        elif out["action"] == "SELL" and pending is None:
-            st["pending"] = {"side": "SELL", "decision_ts": decision_ts, "reason": out["reason"]}
         self.counts["decisions"] += 1
-        self.last_eval[symbol] = (features, out)
+        for name in self.accounts:
+            self._decide_account(name, symbol, features, now)
+
+    def _decide_account(self, name: str, symbol: str, features: dict, now: float) -> None:
+        """One account's decision on a closed 5m bar: maybe queue an order, and log one signal row."""
+        acc, st, inst = self.accounts[name], self._ledger(name, symbol), self.cfg["instruments"][symbol]
+        decision_ts, pending = features["decision_ts"], st["pending"]
+        ctx = {"in_position": st["position"] is not None, "position": st["position"], "pending": pending is not None,
+               "entries_today": st["entries_today"], "losses_today": st["losses_today"],
+               "cooldown_until": st["cooldown_until"], "blackout": active_blackout(self.blackouts, decision_ts),
+               "now": now, "window": self.windows[symbol], "max_data_lag_min": inst["max_data_lag_min"],
+               "cash_php": st["cash_php"], "min_fee_php": acc["paper"]["min_fee_php"], "fx": self.fx}
+        out = decide(features, ctx, acc["strategy"])
+        if out["action"] in ENTRY_SIDE:
+            st["pending"] = {"side": out["action"], "decision_ts": decision_ts, "atr": features["atr"],
+                             "lag_s": now - decision_ts, "score": out["score"], "parts": out["parts"],
+                             "threshold": out["threshold"],
+                             "features": {key: features[key] for key in PENDING_FEATURES}}
+        elif out["action"] in ("SELL", "COVER") and pending is None:
+            st["pending"] = {"side": out["action"], "decision_ts": decision_ts, "reason": out["reason"]}
+        self.last_eval[(name, symbol)] = (features, out)
         row = {key: _round(value) for key, value in features.items()}
-        row.update(decision_ts=iso(decision_ts), bar_ts=iso(bar_ts), symbol=symbol, data_lag_s=round(now - decision_ts),
-                   score=out["score"], parts=";".join(f"{k}:{v}" for k, v in out["parts"].items()),
+        row.update(decision_ts=iso(decision_ts), bar_ts=iso(features["bar_ts"]), symbol=symbol,
+                   data_lag_s=round(now - decision_ts), score=out["score"],
+                   parts=";".join(f"{k}:{v}" for k, v in out["parts"].items()),
                    failed_gates=";".join(out["failed_gates"]), action=out["action"], bias=out["bias"],
-                   source=self.source.name)
+                   source=self.source.name, account=name, side=out["side"], score_long=out["scores"]["LONG"],
+                   score_short=out["scores"]["SHORT"], threshold=out["threshold"])
         self.store.append_signal(row)
 
-    def _on_bar(self, symbol: str, bar: dict) -> None:
-        st, ts = self.state["symbols"][symbol], int(bar["ts"])
+    def _on_bar(self, name: str, symbol: str, bar: dict) -> None:
+        st, ts = self._ledger(name, symbol), int(bar["ts"])
         pending = st["pending"]
         if pending and ts >= pending["decision_ts"]:
             st["pending"] = None
-            if pending["side"] == "BUY":
-                timeout = self.cfg["paper"]["fill_timeout_min"] * 60
+            if pending["side"] in ENTRY_SIDE:
+                timeout = self.accounts[name]["paper"]["fill_timeout_min"] * 60
                 if st["position"] is None and ts - pending["decision_ts"] <= timeout:
-                    self._open(symbol, pending, bar)
+                    self._open(name, symbol, pending, bar)
                 else:
-                    LOGGER.info("%s pending BUY from %s cancelled (no bar within timeout).", symbol,
-                                fmt_et(pending["decision_ts"]))
+                    LOGGER.info("%s %s pending %s from %s cancelled (no bar within timeout).", name, symbol,
+                                pending["side"], fmt_et(pending["decision_ts"]))
             elif st["position"] is not None:
                 late = ts >= st["position"]["window_close"]
-                self._close(symbol, bar["open"], ts, "EOD_LATE" if late else pending["reason"])
+                self._close(name, symbol, bar["open"], ts, "EOD_LATE" if late else pending["reason"])
                 return
         pos = st["position"]
         if pos is None:
             return
         if ts >= pos["flatten_at"]:
-            self._close(symbol, bar["open"], ts, "EOD" if ts < pos["window_close"] else "EOD_LATE")
+            self._close(name, symbol, bar["open"], ts, "EOD" if ts < pos["window_close"] else "EOD_LATE")
             return
         hit = intrabar_exit(pos, bar)
         if hit:
-            self._close(symbol, hit[0], ts, hit[1])
+            self._close(name, symbol, hit[0], ts, hit[1])
         else:
-            st["position"] = update_trailing(pos, bar, self.cfg["risk"])
+            st["position"] = update_trailing(pos, bar, self.accounts[name]["risk"])
 
-    def _open(self, symbol: str, pending: dict, bar: dict) -> None:
-        st, inst, window = self.state["symbols"][symbol], self.cfg["instruments"][symbol], self.windows.get(symbol)
+    def _open(self, name: str, symbol: str, pending: dict, bar: dict) -> None:
+        acc, st, inst = self.accounts[name], self._ledger(name, symbol), self.cfg["instruments"][symbol]
+        window, action = self.windows.get(symbol), pending["side"]
         if window is None or self.fx is None:
-            LOGGER.warning("%s BUY skipped: no window or FX rate.", symbol)
+            LOGGER.warning("%s %s %s skipped: no window or FX rate.", name, symbol, action)
             return
-        ts = int(bar["ts"])
-        trade_id = f"{symbol}-{fmt_et(ts, '%Y%m%d')}-{st['trade_seq'] + 1}"
-        pos = open_long(st["cash_php"], bar["open"], self.fx, pending["atr"], ts, pending["decision_ts"],
-                        symbol=symbol, trade_id=trade_id, score=pending["score"], costs=inst["costs"],
-                        risk=self.cfg["risk"], paper=self.cfg["paper"], flatten_at=window.flatten_at,
-                        window_close=window.close)
+        ts, side = int(bar["ts"]), ENTRY_SIDE[action]
+        trade_id = f"{symbol}-{fmt_et(ts, '%Y%m%d')}-{acc['id_tag']}{st['trade_seq'] + 1}"
+        pos = open_position(side, st["cash_php"], bar["open"], self.fx, pending["atr"], ts, pending["decision_ts"],
+                            symbol=symbol, trade_id=trade_id, score=pending["score"], costs=inst["costs"],
+                            risk=acc["risk"], paper=acc["paper"], flatten_at=window.flatten_at,
+                            window_close=window.close, account=name, threshold=pending.get("threshold"),
+                            regime_on=pending["features"]["regime_on"])
         if pos is None:
-            LOGGER.warning("%s BUY skipped: insufficient cash.", symbol)
+            LOGGER.warning("%s %s %s skipped: insufficient cash.", name, symbol, action)
             return
         st["trade_seq"] += 1
         st["cash_php"] -= pos["notional_php"] + pos["entry_fee"]
         st["position"] = pos
         st["entries_today"] += 1
         self.counts["buys"] += 1
-        decision = {"score": pending["score"], "parts": pending["parts"]}
-        self.notifier.alert(notify.format_buy(
-            symbol, pos, pending["features"], decision, weights=self.cfg["strategy"]["weights"],
-            lag_s=pending["lag_s"], lag_note=inst.get("lag_note", ""),
-            entries_today=st["entries_today"], max_entries=self.cfg["strategy"]["max_entries_per_day"],
-            atr_mult=self.cfg["risk"]["atr_mult"]))
-        self._checkpoint(f"Paper BUY {symbol}")
+        strat = acc["strategy"]
+        decision = {"score": pending["score"], "parts": pending["parts"], "side": side,
+                    "threshold": pending.get("threshold", strat["buy_score"]), "regime_gate": strat["regime_gate"]}
+        self.notifier.alert(notify.format_entry(
+            acc["label"], symbol, pos, pending["features"], decision, weights=strat["weights"],
+            lag_s=pending["lag_s"], lag_note=inst.get("lag_note", ""), entries_today=st["entries_today"],
+            max_entries=strat["max_entries_per_day"], atr_mult=acc["risk"]["atr_mult"]))
+        self._checkpoint(f"Paper {acc['label']} {action} {symbol}")
 
-    def _close(self, symbol: str, raw_exit: float, ts: int, reason: str) -> None:
-        st, strat = self.state["symbols"][symbol], self.cfg["strategy"]
+    def _close(self, name: str, symbol: str, raw_exit: float, ts: int, reason: str) -> None:
+        acc, st = self.accounts[name], self._ledger(name, symbol)
+        strat = acc["strategy"]
+        action = "SELL" if side_of(st["position"]) == "LONG" else "COVER"
         record, cash_back = close_position(st["position"], raw_exit, ts, reason,
-                                           self.cfg["instruments"][symbol]["costs"], self.cfg["paper"])
+                                           self.cfg["instruments"][symbol]["costs"], acc["paper"])
         st["cash_php"] += cash_back
         st["position"] = None
         st["pending"] = None
+        # A prior-day position replayed at warm-up does not count against today's loss limit.
+        if record.net_pnl_php < 0 and et_date(ts).isoformat() == st["day"]:
+            st["losses_today"] += 1
         cooldown = strat["cooldown_after_stop_min"] if reason == "STOP" else strat["cooldown_min"]
         st["cooldown_until"] = ts + cooldown * 60
         self.store.append_trade(record)
         self.counts["sells"] += 1
-        self.trades_today[symbol].append(record)
-        stats = report.running_stats(self.store.load_trades(), symbol)
-        self.notifier.alert(notify.format_sell(record, st["cash_php"], stats))
-        self._checkpoint(f"Paper SELL {symbol} {reason}")
+        self.trades_today[(name, symbol)].append(record)
+        stats = report.running_stats(self.store.load_trades(), symbol, name)
+        self.notifier.alert(notify.format_exit(acc["label"], record, st["cash_php"], stats,
+                                               min_fee_scenario_php=self.cfg["paper"].get("min_fee_scenario_php")))
+        self._checkpoint(f"Paper {acc['label']} {action} {symbol} {reason}")
 
     # ----- persistence and summaries -----------------------------------------------------------------------
     def _archive(self) -> None:
@@ -303,19 +333,36 @@ class Engine:
         self.checkpoint(str(self.store.root), message)
         self.last_checkpoint = self.clock()
 
-    def equity(self, symbol: str) -> float:
-        st = self.state["symbols"][symbol]
-        pos, bars = st["position"], self.bars[symbol]
-        if pos is None:
-            return st["cash_php"]
-        last = float(bars["close"].iloc[-1]) if not bars.empty else pos["entry_fill"]
-        return st["cash_php"] + pos["qty"] * last * pos["fx_rate"]
+    def equity(self, name: str, symbol: str) -> float:
+        st, bars = self._ledger(name, symbol), self.bars[symbol]
+        pos = st["position"]
+        last = float(bars["close"].iloc[-1]) if not bars.empty else (pos["entry_fill"] if pos else 0.0)
+        return equity_php(st["cash_php"], pos, last)
 
-    def _position_text(self, symbol: str) -> str:
-        pos = self.state["symbols"][symbol]["position"]
+    def _position_text(self, name: str, symbol: str) -> str:
+        pos = self._ledger(name, symbol)["position"]
         if pos is None:
             return "flat"
-        return f"long {pos['qty']:.6f} @ {pos['entry_fill']:,.2f} stop {pos['stop']:,.2f}"
+        return f"{side_of(pos).lower()} {pos['qty']:.6f} @ {pos['entry_fill']:,.2f} stop {pos['stop']:,.2f}"
+
+    def _score_text(self, name: str, out: dict) -> str:
+        """"score 7" for a long-only account, "L6/S2" for a two-sided one."""
+        if not out:
+            return "score n/a"
+        if "SHORT" in self.accounts[name]["strategy"]["sides"]:
+            return f"L{out['scores']['LONG']}/S{out['scores']['SHORT']}"
+        return f"score {out['score']}"
+
+    def _accounts_info(self, symbol: str) -> dict:
+        """{label: score, bias, position, equity, trades and net today} for the start / digest / end messages."""
+        rows = {}
+        for name, acc in self.accounts.items():
+            out = (self.last_eval[(name, symbol)] or ({}, {}))[1]
+            trades = self.trades_today[(name, symbol)]
+            rows[acc["label"]] = {"score": self._score_text(name, out), "bias": out.get("bias", ""),
+                                  "position": self._position_text(name, symbol), "equity": self.equity(name, symbol),
+                                  "trades": len(trades), "net": sum(trade.net_pnl_php for trade in trades)}
+        return rows
 
     def _session_info(self) -> dict:
         symbols = {}
@@ -327,6 +374,7 @@ class Engine:
                 "flatten": fmt_et(window.flatten_at),
                 "regime": notify.regime_line({"regime_on": regime.on, "regime_close": regime.close,
                                               "sma200": regime.sma, "pct_vs_sma": regime.pct}),
+                "accounts": self._accounts_info(symbol),
             }
         bounds = session_bounds(self.cfg["schedule"]["trading_calendar"], self.today)
         day_type = "early close" if bounds and fmt_et(bounds[1]) < "16:00" else "regular"
@@ -339,19 +387,16 @@ class Engine:
     def _digest_info(self, now: float) -> dict:
         symbols = {}
         for symbol in self.symbols:
-            features, out = self.last_eval[symbol] or ({}, {})
             data_time = self.data_time[symbol]
+            evaluation = next((ev for ev in (self.last_eval[(name, symbol)] for name in self.accounts) if ev), None)
             symbols[symbol] = {
-                "close": f"{features['close']:,.2f}" if features else "n/a",
-                "score": out.get("score", "n/a"), "bias": out.get("bias", ""),
-                "position": self._position_text(symbol), "equity": self.equity(symbol),
+                "close": f"{evaluation[0]['close']:,.2f}" if evaluation else "n/a",
                 "lag": f"{now - data_time:.0f}s" if data_time else "n/a",
                 "status": "STALE" if self.stale[symbol] else "ok",
+                "accounts": self._accounts_info(symbol),
             }
         return {"time": fmt_et(now), "symbols": symbols}
 
     def _end_info(self) -> dict:
-        symbols = {symbol: {"equity": self.equity(symbol), "trades": len(self.trades_today[symbol]),
-                            "net": sum(t.net_pnl_php for t in self.trades_today[symbol]),
-                            "position": self._position_text(symbol)} for symbol in self.symbols}
+        symbols = {symbol: {"accounts": self._accounts_info(symbol)} for symbol in self.symbols}
         return {"date": self.today.isoformat() if self.today else "", "symbols": symbols, **self.counts}

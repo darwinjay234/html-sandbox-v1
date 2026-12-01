@@ -1,10 +1,12 @@
+import copy
 import subprocess
 
 import pytest
 
 from signals import persist
-from signals.config import validate_config
-from signals.notify import Notifier, format_buy, format_error, truncate
+from signals.config import resolve_accounts, validate_config
+from signals.notify import Notifier, format_entry, format_error, format_exit, truncate
+from signals.paper import TradeRecord
 
 
 class FakeHttp:
@@ -54,13 +56,42 @@ def test_buy_message_has_required_fields(cfg):
            "entry_fee": 25.0}
     features = {"bar_ts": 1795640100, "regime_on": True, "regime_close": 690.0, "sma200": 600.0, "pct_vs_sma": 15.0}
     parts = dict.fromkeys(cfg["strategy"]["weights"], 1)
-    text = format_buy("GC=F", pos, features, {"score": 8, "parts": parts}, weights=cfg["strategy"]["weights"],
-                      lag_s=610, lag_note="≈10 min delayed", entries_today=1, max_entries=2, atr_mult=1.5)
+    text = format_entry("Careful", "GC=F", pos, features, {"score": 8, "parts": parts, "threshold": 7},
+                        weights=cfg["strategy"]["weights"], lag_s=610, lag_note="≈10 min delayed", entries_today=1,
+                        max_entries=2, atr_mult=1.5)
+    assert text.startswith("**[CAREFUL] BUY (paper) GC=F**") and "(info only)" not in text
     for piece in ("BUY (paper) GC=F", "≈10 min delayed", "Fill 700.00", "Stop 697.00 (1.5x ATR)", "Target 706.00",
                   "Risk 0.43%", "Score 8/10", "SMA200", "Entries today 1/2", "Fee PHP 25.00",
                   "Paper only, not financial advice."):
         assert piece in text
     assert len(text) <= 2000
+
+
+def test_short_and_cover_messages(cfg):
+    pos = {"entry_fill": 700.0, "stop0": 703.0, "tp": 694.0, "risk_per_unit": 3.0, "qty": 0.0123, "fx_rate": 58.0,
+           "entry_fee": 0.0}
+    features = {"bar_ts": 1795640100, "regime_on": True, "regime_close": 690.0, "sma200": 600.0, "pct_vs_sma": 15.0,
+                "or_low": 699.5, "or_high": 704.25}
+    parts = dict.fromkeys(cfg["strategy"]["weights"], 1)
+    decision = {"score": 7, "parts": parts, "side": "SHORT", "threshold": 7, "regime_gate": False}
+    text = format_entry("Active", "GC=F", pos, features, decision, weights=cfg["strategy"]["weights"], lag_s=600,
+                        lag_note="", entries_today=1, max_entries=2, atr_mult=1.5)
+    assert text.startswith("**[ACTIVE] SHORT (paper) GC=F**")
+    for piece in ("Score 7/10 SHORT (min 7)", "below_vwap 1/2", "macd_hist_neg", "fresh_cross_down",
+                  "h1_below_ema", "Opening range 699.50-704.25", "(info only)", "Stop 703.00", "Target 694.00"):
+        assert piece in text
+    trade = TradeRecord(trade_id="GC=F-20261125-A1", symbol="GC=F", side="SHORT", entry_decision_ts=0, entry_ts=0,
+                        entry_fill=700.0, qty=0.0123, fx_rate=58.0, stop0=703.0, tp=694.0, risk_per_unit=3.0,
+                        exit_ts=1795640100, exit_fill=694.0, exit_reason="TP", gross_pnl_php=0.88, fees_php=0.0,
+                        net_pnl_php=0.88, r_multiple=2.0, net_r=2.0, mfe_r=2.0, mae_r=-0.2, minutes_held=30,
+                        entry_score=7, account="active")
+    stats = {"n": 1, "win_rate": 1.0, "expectancy_php": 0.88}
+    exit_text = format_exit("Active", trade, 500.88, stats, min_fee_scenario_php=25)
+    assert exit_text.startswith("**[ACTIVE] COVER (paper) GC=F** - TP at")
+    assert "With PHP 25/side min fee: net PHP -49.12" in exit_text and len(exit_text) <= 2000
+    careful = format_exit("Careful", TradeRecord(**{**trade.__dict__, "side": "LONG", "fees_php": 50.0}), 450.0,
+                          stats, min_fee_scenario_php=25)
+    assert careful.startswith("**[CAREFUL] SELL (paper)") and "min fee" not in careful
 
 
 def test_error_message_links_job(monkeypatch):
@@ -96,3 +127,39 @@ def test_config_validation(cfg):
     levels = dict(cfg["dashboard"]["levels"], cluster_atr=-0.5)
     with pytest.raises(ValueError, match="cluster_atr"):
         validate_config(dict(cfg, dashboard=dict(cfg["dashboard"], levels=levels)))
+
+
+def test_resolve_accounts_merges_overrides(cfg):
+    accounts = resolve_accounts(cfg)
+    assert list(accounts) == ["careful", "active"]
+    careful, active = accounts["careful"], accounts["active"]
+    assert careful["strategy"]["sides"] == ["LONG"] and careful["strategy"]["regime_gate"] is True
+    assert careful["risk"] == cfg["risk"] and careful["id_tag"] == ""
+    assert active["strategy"]["sides"] == ["LONG", "SHORT"] and active["strategy"]["buy_score"] == 7
+    assert active["risk"]["min_risk_bps"] == 20 and active["risk"]["atr_mult"] == cfg["risk"]["atr_mult"]
+    assert active["paper"]["min_fee_php"] == 0 and active["paper"]["fill_timeout_min"] == 3
+    assert "accounts" in cfg and "resolved" not in cfg                     # nothing stored back in cfg
+    no_accounts = {key: value for key, value in cfg.items() if key != "accounts"}
+    validate_config(no_accounts)
+    assert list(resolve_accounts(no_accounts)) == ["careful"]
+
+
+@pytest.mark.parametrize("change, match", [
+    (lambda a: a["active"]["strategy"].update(sidez=["LONG"]), "unknown keys"),
+    (lambda a: a["active"].update(colour="red"), "allowed keys"),
+    (lambda a: a["active"].update(id_tag=""), "id_tag"),
+    (lambda a: a["active"]["strategy"].update(sides=["UP"]), "sides"),
+    (lambda a: a["active"]["strategy"].update(sides=[]), "sides"),
+    (lambda a: a["active"]["strategy"].update(entry_score_schedule=[[120, 6], [0, 7]]), "schedule"),
+    (lambda a: a["active"]["strategy"].update(entry_score_schedule=[[0, 3]]), "schedule"),
+    (lambda a: a["active"]["strategy"].update(entry_score_schedule=[[-5, 7]]), "schedule"),
+    (lambda a: a["active"]["strategy"].update(max_losses_per_day=0), "max_losses_per_day"),
+    (lambda a: a["active"]["strategy"].update(time_stop_min=0), "time_stop_min"),
+    (lambda a: a.update(Bad={}), "name"),
+    (lambda a: a["active"]["risk"].update(atr_mult=-1), "atr_mult"),
+])
+def test_account_validation(cfg, change, match):
+    bad = copy.deepcopy(cfg)
+    change(bad["accounts"])
+    with pytest.raises(ValueError, match=match):
+        validate_config(bad)
