@@ -46,7 +46,7 @@ function dataBase() {
 function loadState() {
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const defaults = {
-    symbol: 'SPY', date: '', tf: 5, style: 'candles', tz: 'ET', theme: prefersDark ? 'dark' : 'light',
+    symbol: 'SPY', date: '', tf: 5, style: 'candles', tz: 'ET', account: 'both', theme: prefersDark ? 'dark' : 'light',
     show: { levels: true, trades: true, vwap: true, channel: false, ema: false },
   };
   try {
@@ -209,6 +209,50 @@ function signClass(value) {
   return typeof value === 'number' ? (value > 0 ? 'pos' : value < 0 ? 'neg' : '') : '';
 }
 
+// ----- accounts --------------------------------------------------------------------------------------
+function normalizeManifest(m) {
+  // Schema 1 (one long-only ledger): wrap it as the "careful" account so the rest of the page sees schema 2.
+  if ((m.schema || 1) >= 2) return m;
+  const out = { ...m, schema: 2, min_fee_scenario_php: null };
+  out.accounts = [{ name: 'careful', label: 'Careful', tag: '', sides: ['LONG'], regime_gate: true,
+    entry_scores: [m.labels.buy_score], max_entries_per_day: null, max_losses_per_day: null, min_fee_php: null }];
+  out.symbols = {};
+  for (const [symbol, info] of Object.entries(m.symbols)) {
+    const st = info.status;
+    const position = st.position ? { ...st.position, side: 'LONG' } : null;
+    out.symbols[symbol] = { ...info, last_close: st.last_close, asof_ts: st.asof_ts,
+      status: { careful: { ...st, losses_today: 0, position } } };
+  }
+  out.stats = m.stats.map((r) => ({ account: 'careful', ...r }));
+  out.recent_trades = m.recent_trades.map((t) => ({ account: 'careful', side: 'LONG', ...t }));
+  return out;
+}
+
+function acct(row) {
+  return row.account || 'careful';   // rows written before accounts existed
+}
+
+function sideOf(row) {
+  return row.side || 'LONG';
+}
+
+function accountInfo(name) {
+  return (manifest && manifest.accounts.find((a) => a.name === name)) || { name, label: name, tag: '', sides: ['LONG'] };
+}
+
+function shown(name) {
+  return state.account === 'both' || state.account === name;
+}
+
+function shownAccounts() {
+  return manifest ? manifest.accounts.filter((a) => shown(a.name)) : [];
+}
+
+function tagPrefix(row) {
+  const tag = accountInfo(acct(row)).tag;
+  return tag ? `${tag} ` : '';
+}
+
 // ----- chart -----------------------------------------------------------------------------------------
 function createChartOnce() {
   chart = LWC.createChart(document.getElementById('chart'), {
@@ -307,33 +351,47 @@ function addLevels() {
   }
 }
 
-function openPositionToday() {
-  const pos = manifest && manifest.symbols[state.symbol] ? manifest.symbols[state.symbol].status.position : null;
-  return pos && etDate(pos.entry_ts) === state.date ? pos : null;
+function openPositionsToday() {
+  // [{account, pos}] for the shown accounts whose open position was entered on the chart day.
+  const info = manifest && manifest.symbols[state.symbol];
+  if (!info) return [];
+  return shownAccounts()
+    .map((a) => ({ account: a.name, pos: info.status[a.name] ? info.status[a.name].position : null }))
+    .filter((o) => o.pos && etDate(o.pos.entry_ts) === state.date);
+}
+
+function entryMarker(row, time, suffix) {
+  // LONG entries: green arrow up below the bar; SHORT entries: red arrow down above it.
+  const long = sideOf(row) === 'LONG';
+  return { time, position: long ? 'belowBar' : 'aboveBar', shape: long ? 'arrowUp' : 'arrowDown',
+    color: long ? COLORS.up : COLORS.down, text: `${tagPrefix(row)}${long ? 'BUY' : 'SHORT'}${suffix}` };
+}
+
+function exitMarker(t, time) {
+  const long = sideOf(t) === 'LONG';
+  return { time, position: long ? 'aboveBar' : 'belowBar', shape: long ? 'arrowDown' : 'arrowUp',
+    color: long ? COLORS.down : COLORS.up, text: `${tagPrefix(t)}${t.exit_reason} ${t.r_multiple.toFixed(2)}R` };
 }
 
 function addTrades() {
   if (!state.show.trades) return;
-  const trades = bundle ? bundle.trades : [];
-  const pos = openPositionToday();
+  const trades = (bundle ? bundle.trades : []).filter((t) => shown(acct(t)));
+  const open = openPositionsToday();
   const markers = [];
   for (const t of trades) {
-    if (etDate(t.entry_ts) === state.date && atBar(t.entry_ts) !== null) {
-      markers.push({ time: atBar(t.entry_ts), position: 'belowBar', shape: 'arrowUp', color: COLORS.up, text: 'BUY' });
-    }
-    if (etDate(t.exit_ts) === state.date && atBar(t.exit_ts) !== null) {
-      markers.push({ time: atBar(t.exit_ts), position: 'aboveBar', shape: 'arrowDown', color: COLORS.down, text: `${t.exit_reason} ${t.r_multiple.toFixed(2)}R` });
-    }
+    if (etDate(t.entry_ts) === state.date && atBar(t.entry_ts) !== null) markers.push(entryMarker(t, atBar(t.entry_ts), ''));
+    if (etDate(t.exit_ts) === state.date && atBar(t.exit_ts) !== null) markers.push(exitMarker(t, atBar(t.exit_ts)));
   }
-  if (pos && atBar(pos.entry_ts) !== null) {
-    markers.push({ time: atBar(pos.entry_ts), position: 'belowBar', shape: 'arrowUp', color: COLORS.up, text: 'BUY (open)' });
+  for (const o of open) {
+    if (atBar(o.pos.entry_ts) !== null) markers.push(entryMarker({ ...o.pos, account: o.account }, atBar(o.pos.entry_ts), ' (open)'));
   }
   markers.sort((a, b) => a.time - b.time);
   LWC.createSeriesMarkers(mainSeries, markers);
 
-  // Price lines for one trade: the clicked one, else today's open position, else the day's last trade.
+  // Price lines for one trade: the clicked one, else an open position from today, else the day's last trade.
   const line = (price, color, style, title) => mainSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title });
   const selected = trades.find((t) => t.trade_id === selectedTradeId);
+  const pos = open.length ? open[0].pos : null;
   const closed = selected || (pos ? null : trades[trades.length - 1]);
   if (closed) {
     line(closed.entry_fill, COLORS.entry, LWC.LineStyle.Solid, 'Entry');
@@ -442,49 +500,94 @@ function renderStatus() {
   box.replaceChildren();
   const start = manifest.starting_equity_php_per_symbol;
   for (const [symbol, info] of Object.entries(manifest.symbols)) {
-    const st = info.status;
-    const sig = st.last_signal;
-    const card = el('div', null, 'card');
-    card.appendChild(el('h3', symbol));
-    cardRow(card, 'Last close', st.last_close === null ? '–' : `${fmtNum(st.last_close)} at ${fmtDateTime(st.asof_ts)}`);
-    if (sig) {
-      const regime = el('span');
-      regime.appendChild(el('span', sig.regime_on ? 'ON' : 'OFF', `badge ${sig.regime_on ? 'on' : 'off'}`));
-      regime.appendChild(document.createTextNode(` ${fmtNum(sig.pct_vs_sma)}% vs SMA200`));
-      cardRow(card, 'Regime', regime);
-      cardRow(card, 'Score', `${sig.score}/10 · ${sig.bias} · ${sig.action}`);
-      if (sig.failed_gates) cardRow(card, 'Failed gates', sig.failed_gates.replaceAll(';', ', '));
-    } else {
-      cardRow(card, 'Last signal', 'none yet');
+    for (const account of shownAccounts()) {
+      const st = info.status[account.name];
+      if (st) box.appendChild(statusCard(symbol, info, account, st, start));
     }
-    const pos = st.position;
-    if (pos) {
-      cardRow(card, 'Position', `long ${fmtNum(pos.qty, 4)} @ ${fmtNum(pos.entry_fill)}`);
-      cardRow(card, 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
-      cardRow(card, 'Unrealized', `PHP ${fmtNum(pos.unrealized_php)}`, signClass(pos.unrealized_php));
-    } else {
-      cardRow(card, 'Position', 'flat');
-    }
-    const change = start ? st.equity_php / start - 1 : 0;
-    cardRow(card, 'Cash / equity', `PHP ${fmtNum(st.cash_php)} / ${fmtNum(st.equity_php)} (${change >= 0 ? '+' : ''}${(change * 100).toFixed(1)}%)`, signClass(change));
-    cardRow(card, 'Entries today', String(st.entries_today));
-    const lag = sig && sig.data_lag_s !== null ? `${sig.data_lag_s}s` : '–';
-    cardRow(card, 'Data lag', info.lag_note ? `${lag} (${info.lag_note})` : lag);
-    box.appendChild(card);
   }
+}
+
+function statusCard(symbol, info, account, st, start) {
+  // One card per symbol x account, e.g. "SPY · Active".
+  const sig = st.last_signal;
+  const twoSided = account.sides.includes('SHORT');
+  const card = el('div', null, 'card');
+  card.appendChild(el('h3', `${symbol} · ${account.label}`));
+  cardRow(card, 'Last close', info.last_close === null ? '–' : `${fmtNum(info.last_close)} at ${fmtDateTime(info.asof_ts)}`);
+  if (sig) {
+    const regime = el('span');
+    regime.appendChild(el('span', sig.regime_on ? 'ON' : 'OFF', `badge ${sig.regime_on ? 'on' : 'off'}`));
+    regime.appendChild(document.createTextNode(` ${fmtNum(sig.pct_vs_sma)}% vs SMA200${account.regime_gate === false ? ' (info only)' : ''}`));
+    cardRow(card, 'Regime', regime);
+    const score = twoSided
+      ? `L ${sig.score_long} / S ${sig.score_short} · min ${sig.threshold} · ${sig.action}`
+      : `${sig.score}/10 · ${sig.bias} · ${sig.action}`;
+    cardRow(card, 'Score', score);
+    if (sig.failed_gates) cardRow(card, 'Failed gates', `${twoSided ? sideOf(sig) + ': ' : ''}${sig.failed_gates.replaceAll(';', ', ')}`);
+  } else {
+    cardRow(card, 'Last signal', 'none yet');
+  }
+  const pos = st.position;
+  if (pos) {
+    cardRow(card, 'Position', `${sideOf(pos).toLowerCase()} ${fmtNum(pos.qty, 4)} @ ${fmtNum(pos.entry_fill)}`);
+    cardRow(card, 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
+    cardRow(card, 'Unrealized', `PHP ${fmtNum(pos.unrealized_php)}`, signClass(pos.unrealized_php));
+  } else {
+    cardRow(card, 'Position', 'flat');
+  }
+  const change = start ? st.equity_php / start - 1 : 0;
+  cardRow(card, 'Cash / equity', `PHP ${fmtNum(st.cash_php)} / ${fmtNum(st.equity_php)} (${change >= 0 ? '+' : ''}${(change * 100).toFixed(1)}%)`, signClass(change));
+  const limit = (value, max) => (max ? `${value}/${max}` : String(value));
+  cardRow(card, 'Entries today', limit(st.entries_today, account.max_entries_per_day));
+  if (account.max_losses_per_day) cardRow(card, 'Losses today', limit(st.losses_today, account.max_losses_per_day));
+  const lag = sig && sig.data_lag_s !== null ? `${sig.data_lag_s}s` : '–';
+  cardRow(card, 'Data lag', info.lag_note ? `${lag} (${info.lag_note})` : lag);
+  return card;
+}
+
+function statsRow(account, basis) {
+  return manifest.stats.find((r) => acct(r) === account && r.scope === 'all' && r.basis === basis) || { n: 0 };
+}
+
+function renderComparison(box) {
+  // Accounts side by side (net, plus "net with min fee" for fee-free accounts), like the report's first table.
+  const columns = [];
+  for (const a of manifest.accounts) {
+    columns.push({ title: `${a.label} net`, row: statsRow(a.name, 'net') });
+    if (a.min_fee_php === 0) columns.push({ title: `${a.label} with PHP ${manifest.min_fee_scenario_php}/side fee`, row: statsRow(a.name, 'net_with_min_fee') });
+  }
+  if (!columns.some((c) => c.row.n > 0)) return;
+  const symbolDays = Object.values(manifest.symbols).reduce((sum, info) => sum + info.dates.length, 0);
+  const metrics = [
+    ['N', (r) => String(r.n)],
+    ['trades per symbol-day', (r) => (symbolDays ? fmtNum(r.n / symbolDays) : '–')],
+    ['win rate', (r) => fmtPct(r.win_rate)],
+    ['exp R', (r) => fmtNum(r.expectancy_r)],
+    ['95% CI R', (r) => (r.n > 1 ? `${fmtNum(r.ci95_low_r)} .. ${fmtNum(r.ci95_high_r)}` : '–')],
+    ['flag', (r) => r.ci_flag || ''],
+    ['total PHP', (r) => ({ text: fmtNum(r.total_php), cls: signClass(r.total_php) })],
+    ['max DD PHP', (r) => fmtNum(r.max_dd_php)],
+    ['profit factor', (r) => fmtNum(r.profit_factor)],
+    ['% positive days', (r) => fmtPct(r.pct_positive_days)],
+  ];
+  box.appendChild(el('h3', 'Accounts compared (all symbols)'));
+  box.appendChild(makeTable(['metric', ...columns.map((c) => c.title)],
+    metrics.map(([name, cell]) => ({ cells: [name, ...columns.map((c) => cell(c.row))] }))));
 }
 
 function renderStats() {
   const box = document.getElementById('stats');
   box.replaceChildren();
-  const rows = manifest.stats.filter((r) => r.n > 0);
+  const rows = manifest.stats.filter((r) => r.n > 0 && shown(acct(r)));
   if (!rows.length) {
     box.appendChild(el('p', 'No closed trades yet.', 'muted'));
     return;
   }
-  const headers = ['scope', 'basis', 'N', 'win rate', 'exp R', 'exp PHP', 'total PHP', 'max DD PHP', 'profit factor', 'CI'];
+  renderComparison(box);
+  box.appendChild(el('h3', 'Detail'));
+  const headers = ['account', 'scope', 'basis', 'N', 'win rate', 'exp R', 'exp PHP', 'total PHP', 'max DD PHP', 'profit factor', 'CI'];
   box.appendChild(makeTable(headers, rows.map((r) => ({
-    cells: [r.scope, r.basis, String(r.n), fmtPct(r.win_rate), fmtNum(r.expectancy_r), fmtNum(r.expectancy_php),
+    cells: [accountInfo(acct(r)).label, r.scope, r.basis, String(r.n), fmtPct(r.win_rate), fmtNum(r.expectancy_r), fmtNum(r.expectancy_php),
       { text: fmtNum(r.total_php), cls: signClass(r.total_php) }, fmtNum(r.max_dd_php), fmtNum(r.profit_factor), r.ci_flag || ''],
   }))));
 }
@@ -492,15 +595,16 @@ function renderStats() {
 function renderTrades() {
   const box = document.getElementById('trades');
   box.replaceChildren();
-  if (!manifest.recent_trades.length) {
+  const trades = manifest.recent_trades.filter((t) => shown(acct(t)));
+  if (!trades.length) {
     box.appendChild(el('p', 'No closed trades yet.', 'muted'));
     return;
   }
-  const headers = ['symbol', 'entry', 'exit', 'reason', 'R', 'net PHP'];
-  box.appendChild(makeTable(headers, manifest.recent_trades.map((t) => ({
+  const headers = ['acct', 'symbol', 'side', 'entry', 'exit', 'reason', 'R', 'net PHP'];
+  box.appendChild(makeTable(headers, trades.map((t) => ({
     data: t,
     selected: t.trade_id === selectedTradeId,
-    cells: [t.symbol, fmtDateTime(t.entry_ts), fmtTime(t.exit_ts), t.exit_reason,
+    cells: [accountInfo(acct(t)).label, t.symbol, sideOf(t), fmtDateTime(t.entry_ts), fmtTime(t.exit_ts), t.exit_reason,
       { text: fmtNum(t.r_multiple), cls: signClass(t.r_multiple) }, { text: fmtNum(t.net_pnl_php), cls: signClass(t.net_pnl_php) }],
   })), (t) => {
     state.symbol = t.symbol;
@@ -516,14 +620,14 @@ function renderTrades() {
 function renderSignals() {
   const box = document.getElementById('signals');
   box.replaceChildren();
-  const rows = bundle ? bundle.signals : [];
+  const rows = (bundle ? bundle.signals : []).filter((s) => shown(acct(s)));
   if (!rows.length) {
     box.appendChild(el('p', 'No notable signals on this day.', 'muted'));
     return;
   }
-  const headers = ['time', 'close', 'score', 'bias', 'action', 'regime', 'failed gates'];
+  const headers = ['time', 'acct', 'side', 'close', 'score', 'bias', 'action', 'regime', 'failed gates'];
   box.appendChild(makeTable(headers, rows.map((s) => ({
-    cells: [fmtTime(s.decision_ts), fmtNum(s.close), `${s.score}/10`, s.bias, s.action, s.regime_on ? 'ON' : 'OFF',
+    cells: [fmtTime(s.decision_ts), accountInfo(acct(s)).label, sideOf(s), fmtNum(s.close), `${s.score}/10`, s.bias, s.action, s.regime_on ? 'ON' : 'OFF',
       (s.failed_gates || '').replaceAll(';', ', ')],
   }))));
 }
@@ -535,7 +639,7 @@ function renderHealth() {
   box.appendChild(el('p', `Data generated ${fmtDateTime(manifest.generated_ts)} ${state.tz} (${minutes} min ago). ` +
     `The engine updates every ~${manifest.checkpoint_every_min} min and on each trade; GitHub's cache adds up to 5 min.`, 'muted'));
   if (!manifest.runs.length) return;
-  const headers = ['started', 'ended', 'mode', 'decisions', 'buys', 'sells', 'fetch errors', 'max lag s', 'status'];
+  const headers = ['started', 'ended', 'mode', 'decisions', 'entries', 'exits', 'fetch errors', 'max lag s', 'status'];
   box.appendChild(makeTable(headers, manifest.runs.map((r) => ({
     cells: [fmtDateTime(r.started_ts), r.ended_ts === null ? '–' : fmtTime(r.ended_ts), r.mode, String(r.decisions),
       String(r.buys), String(r.sells), String(r.fetch_errors), r.max_lag_s || '', r.status],
@@ -574,7 +678,7 @@ function fillDates() {
 function syncControls() {
   document.getElementById('symbol').value = state.symbol;
   fillDates();
-  for (const name of ['tf', 'style', 'tz']) {
+  for (const name of ['tf', 'style', 'tz', 'account']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) input.checked = input.value === String(state[name]);
   }
   for (const key of Object.keys(state.show)) document.getElementById(`show-${key}`).checked = state.show[key];
@@ -601,6 +705,9 @@ function bindControls() {
   }
   for (const input of document.querySelectorAll('input[name="style"]')) {
     input.addEventListener('change', () => { state.style = input.value; changed(render); });
+  }
+  for (const input of document.querySelectorAll('input[name="account"]')) {
+    input.addEventListener('change', () => { state.account = input.value; changed(() => { render(); renderPanels(); }); });
   }
   for (const input of document.querySelectorAll('input[name="tz"]')) {
     input.addEventListener('change', () => { state.tz = input.value; changed(() => { render(); renderPanels(); }); });
@@ -647,7 +754,8 @@ async function loadDay() {
 async function refresh() {
   lastPoll = Date.now();
   try {
-    const next = await getJSON('dashboard/manifest.json');
+    const raw = await getJSON('dashboard/manifest.json');
+    const next = raw && normalizeManifest(raw);
     if (!next) {
       showBanner("No dashboard data yet — it appears after the engine's next checkpoint");
       return;

@@ -14,6 +14,9 @@ LOGGER = logging.getLogger(__name__)
 DISCORD_API_BASE = "https://discord.com/api/v10"
 MAX_CHARS = 2000
 DISCLAIMER = "Paper only, not financial advice."
+# Score item names as they read for a SHORT (the checks are mirrored, see strategy.side_score).
+SHORT_LABELS = {"above_vwap": "below_vwap", "macd_hist_pos": "macd_hist_neg", "macd_hist_rising": "macd_hist_falling",
+                "rsi_zone": "rsi_zone(30-50)", "fresh_trigger": "fresh_cross_down", "h1_trend": "h1_below_ema"}
 
 
 def truncate(text: str, limit: int = MAX_CHARS) -> str:
@@ -121,8 +124,13 @@ def _pct(value: float) -> str:
     return f"{value:+.2f}%" if value == value else "n/a"
 
 
-def _parts_text(parts: dict, weights: dict) -> str:
-    return ", ".join(f"{name} {points}/{weights[name]}" for name, points in parts.items())
+def _parts_text(parts: dict, weights: dict, side: str = "LONG") -> str:
+    labels = SHORT_LABELS if side == "SHORT" else {}
+    return ", ".join(f"{labels.get(name, name)} {points}/{weights[name]}" for name, points in parts.items())
+
+
+def _tag(label: str) -> str:
+    return f"[{label.upper()}]"
 
 
 def regime_line(features: dict) -> str:
@@ -131,35 +139,54 @@ def regime_line(features: dict) -> str:
             f"({_pct(features['pct_vs_sma'])})")
 
 
-def format_buy(symbol: str, pos: dict, features: dict, decision: dict, *, weights: dict, lag_s: float,
-               lag_note: str, entries_today: int, max_entries: int, atr_mult: float) -> str:
+def format_entry(label: str, symbol: str, pos: dict, features: dict, decision: dict, *, weights: dict,
+                 lag_s: float, lag_note: str, entries_today: int, max_entries: int, atr_mult: float) -> str:
+    """BUY (long) or SHORT alert; decision: score, parts, side, threshold, regime_gate."""
+    side = decision.get("side", "LONG")
+    action = "BUY" if side == "LONG" else "SHORT"
     fill, stop, tp = pos["entry_fill"], pos["stop0"], pos["tp"]
     lag = f"data lag {lag_s:.0f}s" + (f" ({lag_note})" if lag_note else "")
     target = f"{tp:,.2f}" if tp is not None else "none"
-    return "\n".join([
-        f"**BUY (paper) {symbol}** - 5m bar {fmt_et(features['bar_ts'])} ET, {lag}",
+    regime = regime_line(features) + ("" if decision.get("regime_gate", True) else " (info only)")
+    lines = [
+        f"**{_tag(label)} {action} (paper) {symbol}** - 5m bar {fmt_et(features['bar_ts'])} ET, {lag}",
         f"Fill {fill:,.2f} | Stop {stop:,.2f} ({atr_mult:g}x ATR) | Target {target} | "
         f"Risk {pos['risk_per_unit'] / fill * 100:.2f}%",
-        f"Score {decision['score']}/10: {_parts_text(decision['parts'], weights)}",
-        regime_line(features),
+        f"Score {decision['score']}/10 {side} (min {decision.get('threshold', '?')}): "
+        f"{_parts_text(decision['parts'], weights, side)}",
+    ]
+    low, high = features.get("or_low"), features.get("or_high")
+    if low is not None and high is not None and low == low and high == high:  # not NaN
+        lines.append(f"Opening range {low:,.2f}-{high:,.2f}")
+    lines += [
+        regime,
         f"Qty {pos['qty']:.6f} | FX {pos['fx_rate']:.3f} | Fee {_money(pos['entry_fee'])} | "
         f"Entries today {entries_today}/{max_entries}",
         DISCLAIMER,
-    ])
+    ]
+    return "\n".join(lines)
 
 
-def format_sell(trade, equity_php: float, stats: dict) -> str:
+def format_exit(label: str, trade, equity_php: float, stats: dict, min_fee_scenario_php: float | None = None) -> str:
+    """SELL (long) or COVER (short) alert; adds the min-fee what-if when the account paid no fees."""
+    action = "SELL" if trade.side == "LONG" else "COVER"
     cost = trade.qty * trade.entry_fill * trade.fx_rate
-    return "\n".join([
-        f"**SELL (paper) {trade.symbol}** - {trade.exit_reason} at {fmt_et(trade.exit_ts)} ET",
+    lines = [
+        f"**{_tag(label)} {action} (paper) {trade.symbol}** - {trade.exit_reason} at {fmt_et(trade.exit_ts)} ET",
         f"Fill {trade.exit_fill:,.2f} (entry {trade.entry_fill:,.2f}) | held {trade.minutes_held:.0f} min",
         f"P/L gross {_money(trade.gross_pnl_php)} ({_pct(trade.gross_pnl_php / cost * 100)}) | "
         f"net {_money(trade.net_pnl_php)} ({_pct(trade.net_pnl_php / cost * 100)}) | fees {_money(trade.fees_php)}",
         f"R {trade.r_multiple:+.2f} (net {trade.net_r:+.2f}) | MFE {trade.mfe_r:+.2f}R | MAE {trade.mae_r:+.2f}R",
-        f"Ledger equity {_money(equity_php)} | {trade.symbol} trades {stats['n']}, win rate "
+    ]
+    if min_fee_scenario_php and trade.fees_php == 0:
+        what_if = trade.gross_pnl_php - 2 * min_fee_scenario_php
+        lines.append(f"With PHP {min_fee_scenario_php:g}/side min fee: net {_money(what_if)}")
+    lines += [
+        f"Ledger equity {_money(equity_php)} | {label} {trade.symbol} trades {stats['n']}, win rate "
         f"{stats['win_rate']:.0%}, expectancy net {_money(stats['expectancy_php'])}",
         DISCLAIMER,
-    ])
+    ]
+    return "\n".join(lines)
 
 
 def format_stale(symbol: str, error: str, now: float) -> str:
@@ -177,6 +204,8 @@ def format_session_start(info: dict) -> str:
     for symbol, row in info["symbols"].items():
         lines.append(f"{symbol}: window {row['window']} ET, entries {row['entries']}, flatten {row['flatten']} | "
                      f"{row['regime']}")
+        for label, acc in row["accounts"].items():
+            lines.append(f"  {label}: equity {_money(acc['equity'])} | {acc['position']}")
     lines.append(f"Blackouts today: {info['blackouts'] or 'none'}")
     return "\n".join(lines)
 
@@ -184,16 +213,20 @@ def format_session_start(info: dict) -> str:
 def format_digest(info: dict) -> str:
     lines = [f"**Digest {info['time']} ET**"]
     for symbol, row in info["symbols"].items():
-        lines.append(f"{symbol}: last {row['close']} score {row['score']} {row['bias']} | {row['position']} | "
-                     f"equity {_money(row['equity'])} | lag {row['lag']} | {row['status']}")
+        lines.append(f"{symbol}: last {row['close']} | lag {row['lag']} | {row['status']}")
+        for label, acc in row["accounts"].items():
+            lines.append(f"  {label}: {acc['score']} {acc['bias']} | {acc['position']} | "
+                         f"equity {_money(acc['equity'])}")
     return "\n".join(lines)
 
 
 def format_session_end(info: dict) -> str:
-    lines = [f"**Session end {info['date']}** - decisions {info['decisions']}, buys {info['buys']}, "
-             f"sells {info['sells']}, fetch errors {info['fetch_errors']}"]
+    lines = [f"**Session end {info['date']}** - decisions {info['decisions']}, entries {info['buys']}, "
+             f"exits {info['sells']}, fetch errors {info['fetch_errors']}"]
     for symbol, row in info["symbols"].items():
-        lines.append(f"{symbol}: equity {_money(row['equity'])} | trades today {row['trades']} | "
-                     f"net today {_money(row['net'])} | {row['position']}")
+        lines.append(f"{symbol}:")
+        for label, acc in row["accounts"].items():
+            lines.append(f"  {label}: equity {_money(acc['equity'])} | trades today {acc['trades']} | "
+                         f"net today {_money(acc['net'])} | {acc['position']}")
     lines.append(DISCLAIMER)
     return "\n".join(lines)

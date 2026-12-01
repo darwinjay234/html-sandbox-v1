@@ -2,11 +2,13 @@
 
 Python does all the math (support/resistance, trend channel, stats, status); the page only draws it.
 Files: dashboard/manifest.json and dashboard/days/<SAFE_SYM>/<YYYY-MM-DD>.json, all *_ts fields epoch seconds.
+Schema 2 adds paper accounts: the manifest status is per symbol and account, signal/trade rows carry account and side.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
 import sys
@@ -18,20 +20,25 @@ import numpy as np
 import pandas as pd
 
 from signals.bars import resample
-from signals.config import load_config
+from signals.config import load_config, resolve_accounts
 from signals.indicators import atr_wilder
+from signals.paper import equity_php, notional_of, side_of, unrealized_php
 from signals.report import prepare_trades, summary_frame
 from signals.sessions import ET, et_date
 from signals.store import TS_COLUMNS, Store, from_iso, iso, safe_symbol
+from signals.strategy import lowest_entry_score
 
 LOGGER = logging.getLogger(__name__)
-SCHEMA = 1
+SCHEMA = 2
 RECENT_TRADES = 20
 RECENT_RUNS = 5
-SIGNAL_FIELDS = ["decision_ts", "bar_ts", "close", "score", "bias", "action", "failed_gates", "regime_on"]
-LAST_SIGNAL_FIELDS = ["decision_ts", "close", "regime_on", "sma200", "pct_vs_sma", "score", "bias", "action",
-                      "failed_gates", "data_lag_s"]
-POSITION_FIELDS = ["trade_id", "entry_ts", "entry_fill", "qty", "stop", "stop0", "tp", "breakeven", "fx_rate"]
+SIGNAL_FIELDS = ["decision_ts", "bar_ts", "account", "side", "close", "score", "score_long", "score_short",
+                 "threshold", "bias", "action", "failed_gates", "regime_on"]
+DAY_BLOCKS = {"in_entry_window", "entries_today", "losses_today", "insufficient_cash"}
+LAST_SIGNAL_FIELDS = ["decision_ts", "close", "regime_on", "sma200", "pct_vs_sma", "side", "score", "score_long",
+                      "score_short", "threshold", "bias", "action", "failed_gates", "data_lag_s"]
+POSITION_FIELDS = ["trade_id", "side", "entry_ts", "entry_fill", "qty", "notional_php", "stop", "stop0", "tp",
+                   "breakeven", "fx_rate"]
 
 
 def clean(value):
@@ -143,8 +150,12 @@ def compute_channel(day_1m: pd.DataFrame, ch: dict) -> dict | None:
 
 
 # ----- logs -> rows -------------------------------------------------------------------------------------
-def day_signals(signals: pd.DataFrame, symbol: str, day: str, buy_score: int) -> tuple[dict, list[dict]]:
-    """Engine-logged VWAP/EMA series for the day (by bar time) and the notable signal rows, newest first."""
+def day_signals(signals: pd.DataFrame, symbol: str, day: str, min_scores: dict[str, int]) -> tuple[dict, list[dict]]:
+    """Engine-logged VWAP/EMA series for the day (by bar time) and the notable signal rows, newest first.
+
+    Notable: any order (action != HOLD) or a HOLD that scored at least the account's lowest entry score and
+    was not blocked for the rest of the day (DAY_BLOCKS).
+    """
     indicators = {"t": [], "vwap": [], "ema_fast": [], "ema_slow": []}
     if signals.empty:
         return indicators, []
@@ -153,10 +164,17 @@ def day_signals(signals: pd.DataFrame, symbol: str, day: str, buy_score: int) ->
         return indicators, []
     rows["bar_ts"] = rows["bar_ts"].map(from_iso)
     rows["decision_ts"] = rows["decision_ts"].map(from_iso)
-    rows = rows.loc[_et_day(rows["bar_ts"]) == day].sort_values("bar_ts")
-    indicators = {"t": rows["bar_ts"].tolist(), "vwap": rows["vwap"].tolist(),
-                  "ema_fast": rows["ema9"].tolist(), "ema_slow": rows["ema21"].tolist()}
-    notable = rows.loc[(rows["action"] != "HOLD") | (rows["score"] >= buy_score), SIGNAL_FIELDS]
+    rows = rows.loc[_et_day(rows["bar_ts"]) == day].sort_values("bar_ts", kind="stable")
+    # Every account logs the same features for a bar, so one row per bar is enough for the lines.
+    bars = rows.drop_duplicates("bar_ts")
+    indicators = {"t": bars["bar_ts"].tolist(), "vwap": bars["vwap"].tolist(),
+                  "ema_fast": bars["ema9"].tolist(), "ema_slow": bars["ema21"].tolist()}
+    min_score = rows["account"].map(min_scores).fillna(min(min_scores.values(), default=0))
+    # A HOLD blocked for the rest of the day (window over, daily limits hit, no cash) is not a near miss.
+    failed = rows["failed_gates"].fillna("").astype(str).str.split(";")
+    day_blocked = failed.map(lambda gates: bool(DAY_BLOCKS.intersection(gates)))
+    notable = rows.loc[(rows["action"] != "HOLD") | ((rows["score"] >= min_score) & ~day_blocked)]
+    notable = notable.reindex(columns=SIGNAL_FIELDS)
     return indicators, notable.iloc[::-1].to_dict("records")
 
 
@@ -196,7 +214,8 @@ def build_day(store: Store, cfg: dict, symbol: str, day: str, session_days: list
     history = pd.concat([store.load_day_bars(symbol, d) for d in session_days], ignore_index=True)
     levels = compute_levels(history, dash["levels"], cfg["indicators"])
     levels["sessions"] = session_days
-    indicators, table = day_signals(signals, symbol, day, cfg["strategy"]["buy_score"])
+    min_scores = {name: lowest_entry_score(acc["strategy"]) for name, acc in resolve_accounts(cfg).items()}
+    indicators, table = day_signals(signals, symbol, day, min_scores)
     day_trades = [t for t in trades if t["symbol"] == symbol
                   and day in (et_date(t["entry_ts"]).isoformat(), et_date(t["exit_ts"]).isoformat())]
     return {"schema": SCHEMA, "symbol": symbol, "date": day, "generated_utc": iso(now),
@@ -205,54 +224,87 @@ def build_day(store: Store, cfg: dict, symbol: str, day: str, session_days: list
             "signals": table, "trades": day_trades, "params": {"levels": dash["levels"], "channel": dash["channel"]}}
 
 
-def _status(store: Store, symbol: str, st: dict, dates: list[str], signals: pd.DataFrame) -> dict:
-    """Ledger and last decision for one symbol; equity mirrors Engine.equity with the last archived close."""
-    bars = store.load_day_bars(symbol, dates[-1]) if dates else pd.DataFrame()
-    last_close = float(bars["close"].iloc[-1]) if not bars.empty else None
+def _status(st: dict, last_close: float | None, signals: pd.DataFrame) -> dict:
+    """One account's ledger on one symbol and its last decision; equity uses the last archived close."""
     pos, position = st["position"], None
-    equity = st["cash_php"]
+    last = last_close if last_close is not None or pos is None else pos["entry_fill"]
     if pos is not None:
-        last = last_close if last_close is not None else pos["entry_fill"]
-        equity = st["cash_php"] + pos["qty"] * last * pos["fx_rate"]
         position = {key: pos.get(key) for key in POSITION_FIELDS}
-        position["unrealized_php"] = pos["qty"] * (last - pos["entry_fill"]) * pos["fx_rate"]
+        position.update(side=side_of(pos), notional_php=notional_of(pos), unrealized_php=unrealized_php(pos, last))
+    equity = equity_php(st["cash_php"], pos, last)
     last_signal = None
-    rows = signals.loc[signals["symbol"] == symbol] if not signals.empty else signals
-    if not rows.empty:
-        last_signal = {key: rows.iloc[-1].get(key) for key in LAST_SIGNAL_FIELDS}
+    if not signals.empty:
+        last_signal = {key: signals.iloc[-1].get(key) for key in LAST_SIGNAL_FIELDS}
         last_signal["decision_ts"] = from_iso(last_signal["decision_ts"])
-    return {"day": st["day"], "asof_ts": int(bars["ts"].iloc[-1]) if not bars.empty else None,
-            "last_close": last_close, "cash_php": st["cash_php"], "equity_php": equity,
-            "entries_today": st["entries_today"], "position": position, "last_signal": last_signal}
+    return {"day": st["day"], "cash_php": st["cash_php"], "equity_php": equity, "entries_today": st["entries_today"],
+            "losses_today": st.get("losses_today", 0), "position": position, "last_signal": last_signal}
+
+
+def _accounts_info(accounts: dict) -> list[dict]:
+    """What the page needs to label and explain each account."""
+    out = []
+    for name, acc in accounts.items():
+        strat = acc["strategy"]
+        schedule = strat["entry_score_schedule"]
+        out.append({"name": name, "label": acc["label"], "tag": acc["id_tag"], "sides": strat["sides"],
+                    "regime_gate": strat["regime_gate"],
+                    "entry_scores": [score for _, score in schedule] if schedule else [strat["buy_score"]],
+                    "max_entries_per_day": strat["max_entries_per_day"],
+                    "max_losses_per_day": strat["max_losses_per_day"], "min_fee_php": acc["paper"]["min_fee_php"]})
+    return out
 
 
 def build_manifest(store: Store, cfg: dict, now: float) -> dict:
     symbols = list(cfg["instruments"])
-    per_symbol = float(cfg["paper"]["starting_equity_php_per_symbol"])
-    state = store.load_state(symbols, per_symbol)
+    accounts = resolve_accounts(cfg)
+    starts = {name: float(acc["paper"]["starting_equity_php_per_symbol"]) for name, acc in accounts.items()}
+    min_fee = float(cfg["paper"].get("min_fee_scenario_php", 0))
+    state = store.load_state(symbols, starts)
     signals = store.load_signals(months=_signal_months(store)[-2:])  # enough for each symbol's last decision
     trades = store.load_trades()
-    stats = summary_frame(prepare_trades(trades), symbols, per_symbol)
+    stats = summary_frame(prepare_trades(trades, min_fee), symbols, starts)
     recent = trade_rows(trades)
     recent = sorted(recent, key=lambda t: t["exit_ts"], reverse=True)[:RECENT_TRADES]
     out_symbols = {}
     for symbol in symbols:
         dates = store.archived_days(symbol)
+        bars = store.load_day_bars(symbol, dates[-1]) if dates else pd.DataFrame()
+        last_close = float(bars["close"].iloc[-1]) if not bars.empty else None
+        status = {}
+        for name in accounts:
+            own = signals.loc[(signals["symbol"] == symbol) & (signals["account"] == name)]
+            status[name] = _status(state["accounts"][name][symbol], last_close, own)
         out_symbols[symbol] = {"dir": safe_symbol(symbol), "dates": dates,
-                               "lag_note": cfg["instruments"][symbol].get("lag_note", ""),
-                               "status": _status(store, symbol, state["symbols"][symbol], dates, signals)}
+                               "lag_note": cfg["instruments"][symbol].get("lag_note", ""), "last_close": last_close,
+                               "asof_ts": int(bars["ts"].iloc[-1]) if not bars.empty else None, "status": status}
     ind = cfg["indicators"]
     return {"schema": SCHEMA, "generated_utc": iso(now), "generated_ts": int(now),
             "checkpoint_every_min": cfg["schedule"]["checkpoint_every_min"],
-            "starting_equity_php_per_symbol": per_symbol, "fx_rate": state.get("fx_rate"),
+            "starting_equity_php_per_symbol": float(cfg["paper"]["starting_equity_php_per_symbol"]),
+            "fx_rate": state.get("fx_rate"), "accounts": _accounts_info(accounts), "min_fee_scenario_php": min_fee,
             "labels": {"ema_fast": ind["ema_fast"], "ema_slow": ind["ema_slow"],
                        "buy_score": cfg["strategy"]["buy_score"]},
             "symbols": out_symbols, "stats": stats.to_dict("records"), "recent_trades": recent,
             "runs": _load_runs(store)}
 
 
+def _old_schema(store: Store) -> bool:
+    """True if the existing manifest was written by an older dashboard schema (then every day is rebuilt)."""
+    path = store.root / "dashboard" / "manifest.json"
+    if not path.exists():
+        return False
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("schema", 0) < SCHEMA
+    except ValueError:
+        return True
+
+
 def write_dashboard(store: Store, cfg: dict, now: float, rebuild: bool = False) -> list[Path]:
-    """Write the latest day bundle per symbol (all of them with rebuild, plus any missing ones), then the manifest."""
+    """Write the latest day bundle per symbol (all of them with rebuild, plus any missing ones), then the manifest.
+
+    An older manifest schema forces a rebuild, so a format change needs no manual step.
+    """
+    rebuild = rebuild or _old_schema(store)
     sessions = cfg["dashboard"]["levels"]["sessions"]
     trades = trade_rows(store.load_trades())
     month_cache: dict[str, pd.DataFrame] = {}

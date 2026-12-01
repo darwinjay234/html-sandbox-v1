@@ -35,6 +35,12 @@
       <label><input type="radio" name="style" value="baseline"> Baseline</label>
     </fieldset>
     <fieldset>
+      <legend>Account</legend>
+      <label><input type="radio" name="account" value="both"> Both</label>
+      <label><input type="radio" name="account" value="careful"> Careful</label>
+      <label><input type="radio" name="account" value="active"> Active</label>
+    </fieldset>
+    <fieldset>
       <legend>Time</legend>
       <label><input type="radio" name="tz" value="ET"> ET</label>
       <label><input type="radio" name="tz" value="PH"> PH</label>
@@ -73,7 +79,7 @@
     </section>
     <section class="panel">
       <h2>Signals on this chart</h2>
-      <p class="muted">BUY/SELL decisions and HOLDs that scored high enough to buy.</p>
+      <p class="muted">Orders (BUY/SELL, SHORT/COVER) and HOLDs that scored high enough to enter.</p>
       <div id="signals"></div>
     </section>
     <section class="panel wide">

@@ -1,7 +1,12 @@
-"""Data directory layout: state/state.json, logs/*.csv, bars/1m/<SYM>/<date>.csv, reports/, dashboard/."""
+"""Data directory layout: state/state.json, logs/*.csv, bars/1m/<SYM>/<date>.csv, reports/, dashboard/.
+
+state.json (version 2): {"version": 2, "fx_rate", "cursors": {SYM: {last_ts, last_decision}},
+"accounts": {name: {SYM: ledger}}}; the bar cursors are shared, each account has its own ledger per symbol.
+"""
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import os
@@ -17,10 +22,15 @@ from signals.sources import empty_bars
 
 SIGNAL_COLUMNS = ["decision_ts", "bar_ts", "symbol", "data_lag_s", "close", "regime_on", "sma200", "pct_vs_sma",
                   "ema9", "ema21", "vwap", "rsi", "macd_hist", "atr", "rvol", "h1_close", "h1_ema20", "score",
-                  "parts", "failed_gates", "action", "bias", "source"]
+                  "parts", "failed_gates", "action", "bias", "source", "account", "side", "score_long",
+                  "score_short", "threshold", "macd_hist_prev", "fresh_trigger", "fresh_trigger_down", "or_high",
+                  "or_low", "data_jump"]
 TS_COLUMNS = ["entry_decision_ts", "entry_ts", "exit_ts"]
 RUN_COLUMNS = ["started_utc", "ended_utc", "mode", "fx_rate", "decisions", "buys", "sells", "fetch_errors",
                "max_lag_s", "status"]
+# Values for columns added later, used for rows written before they existed.
+LEGACY_DEFAULTS = {"account": "careful", "side": "LONG"}
+CURSOR_KEYS = ("last_ts", "last_decision")
 
 
 def iso(epoch: float | None) -> str:
@@ -38,8 +48,52 @@ def safe_symbol(symbol: str) -> str:
 
 
 def new_symbol_state(cash_php: float) -> dict:
+    """One account's ledger for one symbol."""
     return {"cash_php": float(cash_php), "position": None, "pending": None, "day": None, "entries_today": 0,
-            "cooldown_until": None, "last_ts": None, "last_decision": None, "trade_seq": 0}
+            "losses_today": 0, "cooldown_until": None, "trade_seq": 0}
+
+
+def migrate_state(raw: dict, symbols: list[str], starting_cash: dict[str, float]) -> dict:
+    """Upgrade a v1 state (one ledger per symbol, cursors inside) to v2 and add missing symbols/accounts.
+
+    Pure and idempotent: the v1 ledgers become the "careful" account, their cursors move to "cursors".
+    """
+    state = copy.deepcopy(raw or {})
+    old = state.pop("symbols", None)
+    cursors = state.setdefault("cursors", {})
+    accounts = state.setdefault("accounts", {})
+    for symbol, ledger in (old or {}).items():
+        cursors[symbol] = {key: ledger.pop(key, None) for key in CURSOR_KEYS}
+        accounts.setdefault("careful", {})[symbol] = ledger
+    state["version"] = 2
+    state.setdefault("fx_rate", None)
+    for symbol in symbols:
+        cursors.setdefault(symbol, dict.fromkeys(CURSOR_KEYS))
+    for name, cash in starting_cash.items():
+        ledgers = accounts.setdefault(name, {})
+        for symbol in symbols:
+            ledgers.setdefault(symbol, new_symbol_state(cash)).setdefault("losses_today", 0)
+    return state
+
+
+def _with_defaults(frame: pd.DataFrame) -> pd.DataFrame:
+    """Fill the LEGACY_DEFAULTS columns for rows (or whole files) written before those columns existed."""
+    for column, default in LEGACY_DEFAULTS.items():
+        frame[column] = frame[column].astype(object).fillna(default) if column in frame.columns else default
+    return frame
+
+
+def _upgrade_header(path: Path, columns: list[str]) -> None:
+    """Rewrite a CSV once in the current column layout if its header is older (new columns get defaults)."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        header = next(csv.reader(handle), [])
+    if header == columns:
+        return
+    old = pd.read_csv(path, dtype=str, keep_default_na=False)
+    for column in columns:
+        if column not in old.columns:
+            old[column] = LEGACY_DEFAULTS.get(column, "")
+    old[columns].to_csv(path, index=False, lineterminator="\r\n")  # same line ending as the csv module
 
 
 def _write_text(path: Path, text: str) -> None:
@@ -62,12 +116,10 @@ class Store:
     def state_path(self) -> Path:
         return self.root / "state" / "state.json"
 
-    def load_state(self, symbols: list[str], starting_cash_php: float) -> dict:
-        state = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {}
-        state.setdefault("symbols", {})
-        for symbol in symbols:
-            state["symbols"].setdefault(symbol, new_symbol_state(starting_cash_php))
-        return state
+    def load_state(self, symbols: list[str], starting_cash: dict[str, float]) -> dict:
+        """state.json in the v2 layout; starting_cash = {account: PHP per symbol} for new ledgers."""
+        raw = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {}
+        return migrate_state(raw, symbols, starting_cash)
 
     def save_state(self, state: dict) -> None:
         _write_text(self.state_path, json.dumps(state, indent=2, sort_keys=True))
@@ -81,6 +133,8 @@ class Store:
     def _append(self, path: Path, columns: list[str], row: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         new = not path.exists()
+        if not new:
+            _upgrade_header(path, columns)
         with path.open("a", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
             if new:
@@ -113,7 +167,7 @@ class Store:
 
     def load_trades(self) -> pd.DataFrame:
         path = self.root / "logs" / "trades.csv"
-        return pd.read_csv(path) if path.exists() else pd.DataFrame(columns=TRADE_COLUMNS)
+        return _with_defaults(pd.read_csv(path) if path.exists() else pd.DataFrame(columns=TRADE_COLUMNS))
 
     def load_signals(self, months: list[str] | None = None) -> pd.DataFrame:
         """All monthly signal logs, or only the given YYYY-MM months."""
@@ -121,7 +175,7 @@ class Store:
         if months is not None:
             files = [path for path in files if path.stem in set(months)]
         frames = [pd.read_csv(path) for path in files]
-        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=SIGNAL_COLUMNS)
+        return _with_defaults(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=SIGNAL_COLUMNS))
 
     def archived_days(self, symbol: str) -> list[str]:
         """Sorted YYYY-MM-DD dates that have an archived 1m bar file."""

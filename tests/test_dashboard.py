@@ -8,11 +8,12 @@ from signals import dashboard
 from signals.dashboard import (_et_day, clean, cluster_pivots, compute_channel, compute_levels, day_signals,
                                find_pivots, select_levels, write_dashboard)
 from signals.report import prepare_trades, summary_frame
-from signals.store import Store, new_symbol_state
+from signals.store import Store
 from tests.conftest import et, fixture_bars
-from tests.test_report import known_trades
+from tests.test_report import active_trades, known_trades
 
 DAY = "2026-11-25"
+STARTS = {"careful": 500.0, "active": 500.0}
 
 
 def strict(path):
@@ -119,20 +120,32 @@ def test_clean_makes_strict_json():
 
 
 def test_day_signals_filters_symbol_day_and_rows(cfg):
-    def row(symbol, bar, score, action):
+    def row(symbol, bar, score, action, account="careful", side="LONG"):
         return {"decision_ts": pd.Timestamp(bar + 300, unit="s", tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "bar_ts": pd.Timestamp(bar, unit="s", tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "symbol": symbol, "close": 1.0, "score": score, "bias": "NEUTRAL", "action": action,
-                "failed_gates": "", "regime_on": True, "vwap": 2.0, "ema9": 3.0, "ema21": 4.0}
+                "failed_gates": "", "regime_on": True, "vwap": 2.0, "ema9": 3.0, "ema21": 4.0, "account": account,
+                "side": side, "score_long": score, "score_short": 0, "threshold": 7}
     t = et(DAY, "10:00")
-    signals = pd.DataFrame([row("SPY", t, 8, "HOLD"), row("SPY", t + 300, 2, "HOLD"), row("SPY", t + 600, 5, "BUY"),
-                            row("GC=F", t, 9, "BUY"), row("SPY", et("2026-11-24", "10:00"), 9, "BUY")])
-    indicators, table = day_signals(signals, "SPY", DAY, cfg["strategy"]["buy_score"])
-    assert indicators["t"] == [t, t + 300, t + 600]
-    assert indicators["vwap"] == [2.0] * 3 and indicators["ema_fast"] == [3.0] * 3 and indicators["ema_slow"] == [4.0] * 3
-    assert [r["bar_ts"] for r in table] == [t + 600, t]                 # newest first, the HOLD score 2 dropped
-    assert table[0]["decision_ts"] == t + 900
-    assert day_signals(pd.DataFrame(), "SPY", DAY, 7) == ({"t": [], "vwap": [], "ema_fast": [], "ema_slow": []}, [])
+    signals = pd.DataFrame([row("SPY", t, 8, "HOLD"), row("SPY", t, 6, "HOLD", "active", "SHORT"),
+                            row("SPY", t + 300, 2, "HOLD"), row("SPY", t + 300, 6, "HOLD", "active"),
+                            row("SPY", t + 600, 5, "BUY"), row("GC=F", t, 9, "BUY"),
+                            row("SPY", et("2026-11-24", "10:00"), 9, "BUY"), row("SPY", t + 900, 6, "HOLD")])
+    indicators, table = day_signals(signals, "SPY", DAY, {"careful": 7, "active": 6})
+    assert indicators["t"] == [t, t + 300, t + 600, t + 900]             # one point per bar, not per account
+    assert indicators["vwap"] == [2.0] * 4 and indicators["ema_fast"] == [3.0] * 4 and indicators["ema_slow"] == [4.0] * 4
+    # newest first; careful HOLDs below 7 dropped, active HOLDs at 6 kept
+    assert [(r["bar_ts"], r["account"]) for r in table] == [(t + 600, "careful"), (t + 300, "active"),
+                                                            (t, "active"), (t, "careful")]
+    assert table[0]["decision_ts"] == t + 900 and table[2]["side"] == "SHORT"
+    assert day_signals(pd.DataFrame(), "SPY", DAY, {"careful": 7}) == \
+        ({"t": [], "vwap": [], "ema_fast": [], "ema_slow": []}, [])
+
+    # A high-scoring HOLD blocked for the rest of the day is not a near miss; one held back by a soft gate is.
+    blocked = row("SPY", t, 8, "HOLD", "active", "SHORT") | {"failed_gates": "range_break;losses_today"}
+    near = row("SPY", t + 300, 8, "HOLD", "active", "SHORT") | {"failed_gates": "range_break"}
+    _, table = day_signals(pd.DataFrame([blocked, near]), "SPY", DAY, {"active": 6})
+    assert [r["bar_ts"] for r in table] == [t + 300]
 
 
 def test_status_equity_and_unrealized_with_open_position(tmp_path, cfg):
@@ -140,22 +153,32 @@ def test_status_equity_and_unrealized_with_open_position(tmp_path, cfg):
     bars = pd.DataFrame({"ts": [et(DAY, "10:00"), et(DAY, "10:01")], "open": 100.0, "high": 101.0,
                          "low": 99.0, "close": [100.0, 102.0], "volume": 1.0})
     store.archive_bars("SPY", DAY, bars)
-    state = {"fx_rate": 50.0, "symbols": {symbol: new_symbol_state(500.0) for symbol in cfg["instruments"]}}
-    state["symbols"]["SPY"].update(cash_php=0.0, day=DAY, position={
+    state = store.load_state(list(cfg["instruments"]), STARTS)
+    state["fx_rate"] = 50.0
+    state["accounts"]["careful"]["SPY"].update(cash_php=0.0, day=DAY, position={       # legacy: no side/notional
         "trade_id": "SPY-1", "entry_ts": et(DAY, "10:00"), "entry_fill": 100.0, "qty": 0.1, "stop": 99.0,
         "stop0": 98.0, "tp": 104.0, "breakeven": False, "fx_rate": 50.0, "hh": 101.0})
+    state["accounts"]["active"]["SPY"].update(cash_php=0.0, day=DAY, losses_today=1, position={
+        "trade_id": "SPY-A1", "side": "SHORT", "entry_ts": et(DAY, "10:00"), "entry_fill": 100.0, "qty": 0.1,
+        "notional_php": 500.0, "stop": 101.0, "stop0": 101.0, "tp": 96.0, "breakeven": False, "fx_rate": 50.0})
     store.save_state(state)
-    status = dashboard.build_manifest(store, cfg, et(DAY, "10:05"))["symbols"]["SPY"]["status"]
-    assert status["last_close"] == 102.0 and status["asof_ts"] == et(DAY, "10:01")
+    spy = dashboard.build_manifest(store, cfg, et(DAY, "10:05"))["symbols"]["SPY"]
+    assert spy["last_close"] == 102.0 and spy["asof_ts"] == et(DAY, "10:01")
+    status = spy["status"]["careful"]
     assert status["equity_php"] == pytest.approx(0.1 * 102.0 * 50.0)
     assert status["position"]["unrealized_php"] == pytest.approx(0.1 * 2.0 * 50.0)
+    assert status["position"]["side"] == "LONG" and status["position"]["notional_php"] == pytest.approx(500.0)
     assert "hh" not in status["position"] and status["position"]["stop0"] == 98.0
     assert status["last_signal"] is None
+    short = spy["status"]["active"]
+    assert short["position"]["unrealized_php"] == pytest.approx(-0.1 * 2.0 * 50.0)     # price rose: short loses
+    assert short["equity_php"] == pytest.approx(500.0 - 10.0) and short["losses_today"] == 1
 
 
 def test_write_dashboard_and_backfill(tmp_path, cfg):
     store = archived_store(tmp_path)
     known_trades(store)
+    active_trades(store)
     now = et("2026-11-27", "13:05")
     written = write_dashboard(store, cfg, now)
     folder = tmp_path / "dashboard" / "days" / "SPY"
@@ -164,16 +187,25 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
     spy = manifest["symbols"]["SPY"]
     assert spy["dir"] == "SPY" and spy["dates"] == sorted(spy["dates"]) and len(spy["dates"]) == 7
     assert manifest["symbols"]["GC=F"]["dir"] == "GC_F" and manifest["symbols"]["GC=F"]["dates"] == []
-    expected = summary_frame(prepare_trades(store.load_trades()), list(cfg["instruments"]), 500.0)
+    expected = summary_frame(prepare_trades(store.load_trades(), 25.0), list(cfg["instruments"]), STARTS)
     assert [row["n"] for row in manifest["stats"]] == expected["n"].tolist()
+    assert [row["account"] for row in manifest["stats"]] == expected["account"].tolist()
     exits = [t["exit_ts"] for t in manifest["recent_trades"]]
     assert exits == sorted(exits, reverse=True) and all(isinstance(ts, int) for ts in exits)
     assert manifest["generated_ts"] == now and manifest["labels"]["buy_score"] == cfg["strategy"]["buy_score"]
+    assert manifest["schema"] == 2 and manifest["min_fee_scenario_php"] == 25
+    assert [(a["name"], a["label"], a["tag"], a["sides"]) for a in manifest["accounts"]] == \
+        [("careful", "Careful", "", ["LONG"]), ("active", "Active", "A", ["LONG", "SHORT"])]
+    assert manifest["accounts"][1]["entry_scores"] == [7, 6] and manifest["accounts"][1]["max_losses_per_day"] == 1
+    assert set(spy["status"]) == {"careful", "active"}
+    assert {t["account"] for t in manifest["recent_trades"]} == {"careful", "active"}
 
     bundle = strict(folder / "2026-11-25.json")
     assert bundle["symbol"] == "SPY" and bundle["levels"]["sessions"][-1] == "2026-11-25"
     assert len(bundle["levels"]["sessions"]) == 5 and bundle["channel"]["bars"] == 36
-    assert {t["trade_id"] for t in bundle["trades"]} == {"SPY-2"}         # exits 10:30 ET on 11-25
+    assert {t["trade_id"] for t in bundle["trades"]} == {"SPY-2", "SPY-20261125-A1", "SPY-20261125-A2"}
+    sides = {t["trade_id"]: (t["account"], t["side"]) for t in bundle["trades"]}
+    assert sides["SPY-20261125-A1"] == ("active", "SHORT") and sides["SPY-2"] == ("careful", "LONG")
     first = strict(folder / "2026-11-18.json")
     assert first["levels"]["sessions"] == ["2026-11-18"]
 
@@ -186,6 +218,17 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
     assert names == ["2026-11-19.json", "2026-11-27.json", "manifest.json"]
     assert old.read_text(encoding="utf-8") == old_text
     assert len(write_dashboard(store, cfg, now + 1800, rebuild=True)) == 8
+
+
+def test_old_schema_manifest_triggers_full_rebuild(tmp_path, cfg):
+    store = archived_store(tmp_path)
+    now = et("2026-11-27", "13:05")
+    write_dashboard(store, cfg, now)
+    assert len(write_dashboard(store, cfg, now + 60)) == 2              # latest day + manifest
+    manifest = tmp_path / "dashboard" / "manifest.json"
+    manifest.write_text(json.dumps({"schema": 1}), encoding="utf-8")   # written by the previous version
+    assert len(write_dashboard(store, cfg, now + 120)) == 8             # every day bundle + manifest
+    assert strict(manifest)["schema"] == 2
 
 
 def test_cli_rebuild(tmp_path):

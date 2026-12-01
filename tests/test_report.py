@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from signals.paper import TradeRecord
-from signals.report import build_report, running_stats, trade_stats, write_report
+from signals.report import build_report, prepare_trades, running_stats, signal_quality, trade_stats, write_report
 from signals.store import Store
 from tests.conftest import et
 
@@ -22,6 +22,18 @@ def known_trades(store: Store) -> None:
             risk_per_unit=1.0, exit_ts=exit_ts, exit_fill=100.0 + r, exit_reason="TP" if r > 0 else "STOP",
             gross_pnl_php=gross, fees_php=gross - net, net_pnl_php=net, r_multiple=r, net_r=net_r, mfe_r=2.0,
             mae_r=-0.5, minutes_held=30.0, entry_score=8 if r > 0 else 7))
+
+
+def active_trades(store: Store) -> None:
+    """Two fee-free Active trades: a winning SHORT (regime ON, so not aligned) and a losing LONG."""
+    for i, (side, gross, r, regime) in enumerate([("SHORT", 8.0, 1.6, True), ("LONG", -2.0, -0.4, True)]):
+        exit_ts = et("2026-11-25", "11:00") + 3600 * i
+        store.append_trade(TradeRecord(
+            trade_id=f"SPY-20261125-A{i + 1}", symbol="SPY", side=side, entry_decision_ts=exit_ts - 1800,
+            entry_ts=exit_ts - 1800, entry_fill=100.0, qty=0.1, fx_rate=50.0, stop0=101.0, tp=98.0,
+            risk_per_unit=1.0, exit_ts=exit_ts, exit_fill=100.0, exit_reason="TP" if gross > 0 else "TIME",
+            gross_pnl_php=gross, fees_php=0.0, net_pnl_php=gross, r_multiple=r, net_r=r, mfe_r=2.0, mae_r=-0.5,
+            minutes_held=30.0, entry_score=7, account="active", entry_threshold=6 + i, regime_on=regime))
 
 
 def test_trade_stats_gross_and_net():
@@ -59,10 +71,12 @@ def test_report_files_from_known_trades(tmp_path, cfg):
     write_report(store, cfg)
     text = (tmp_path / "reports" / "latest.md").read_text(encoding="utf-8")
     assert "| expectancy_php | 5.000 | 0.000 |" in text
-    assert "## By exit reason" in text and "## By entry score" in text and "insufficient sample" in text
+    assert "### Careful: by exit reason" in text and "### Careful: by entry score" in text
+    assert "insufficient sample" in text
     summary = pd.read_csv(tmp_path / "reports" / "summary.csv")
-    assert set(summary["scope"]) == {"all", "SPY", "GC=F"}
-    row = summary[(summary["scope"] == "all") & (summary["basis"] == "net")].iloc[0]
+    assert set(summary["scope"]) == {"all", "SPY", "GC=F"} and set(summary["account"]) == {"careful", "active"}
+    careful = summary[summary["account"] == "careful"]
+    row = careful[(careful["scope"] == "all") & (careful["basis"] == "net")].iloc[0]
     assert row["n"] == 4 and row["total_php"] == pytest.approx(0.0)
 
 
@@ -78,4 +92,41 @@ def test_signal_quality_forward_returns(tmp_path, cfg):
     # Decision 10:05 ET: base close at 10:04 = 100.04, +15m close at 10:19 = 100.19 -> ~15 bps.
     line = next(row for row in text.splitlines() if row.startswith("| S>=7 but gate failed"))
     assert "| 1 | 14.994 |" in line
-    assert "| 2026-11-25 | SPY | 1.190 |" in text        # buy & hold 100.00 -> 101.19
+    assert "| 2026-11-25 | SPY | 1.190 | 0.000 | 0.000 |" in text        # buy & hold 100.00 -> 101.19
+    assert "| day | symbol | buy&hold % | Careful net PHP | Active net PHP |" in text
+
+
+def test_min_fee_scenario_and_regime_alignment(tmp_path):
+    store = Store(tmp_path)
+    active_trades(store)
+    trades = prepare_trades(store.load_trades(), 25.0)
+    assert trades["net_with_min_fee_php"].tolist() == [8.0 - 50.0, -2.0 - 50.0]
+    assert trades["net_with_min_fee_r"].tolist() == pytest.approx([-42.0 / 5.0, -52.0 / 5.0])
+    assert trades["regime_aligned"].tolist() == [False, True]
+
+
+def test_comparison_and_active_breakdowns(tmp_path, cfg):
+    store = Store(tmp_path)
+    known_trades(store)
+    active_trades(store)
+    text, summary = build_report(store, cfg)
+    lines = text.splitlines()
+    assert "## Careful vs Active (all symbols)" in text
+    assert "| metric | Careful net | Active net | Active net with min fee |" in lines
+    assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 |"
+    assert next(line for line in lines if line.startswith("| total PHP |")) == \
+        "| total PHP | 0.000 | 6.000 | -94.000 |"
+    for title in ("## Active: by side", "## Active: by entry threshold", "## Active: by regime alignment"):
+        assert title in text
+    assert "| SHORT | 1 | 1.000 | 1.600 | 8.000 | -42.000 |" in lines
+    assert "## Careful: by side" not in text
+    active = summary[(summary["account"] == "active") & (summary["scope"] == "all")].set_index("basis")
+    assert active.loc["net_with_min_fee", "total_php"] == pytest.approx(-94.0)
+
+
+def test_signal_quality_signs_shorts():
+    rows = pd.DataFrame({"score": [8, 8], "side": ["LONG", "SHORT"], "failed_gates": ["", ""],
+                         "action": ["BUY", "SHORT"], "fwd_15m_bps": [10.0, -10.0], "fwd_30m_bps": [5.0, 5.0],
+                         "fwd_60m_bps": [0.0, 0.0]})
+    table = signal_quality(rows, 7)
+    assert table[2] == ["7-10", 2, 10.0, 0.0, 0.0]      # the short's -10 bps move is a +10 bps gain

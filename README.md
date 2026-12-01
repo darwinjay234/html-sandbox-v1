@@ -2,7 +2,8 @@
 
 A pure-Python, rule-based (no LLM) **paper-trading** signal engine for **SPY** (S&P 500 ETF) and **GC=F**
 (COMEX gold futures). It fetches closed 1-minute bars from Yahoo Finance every 60 seconds, makes a decision on
-every closed 5-minute bar, simulates long-only paper trades in a PHP ledger, and posts alerts to Discord.
+every closed 5-minute bar, simulates paper trades in PHP ledgers for two accounts side by side (**Careful**:
+long only, and **Active**: long and short, see [Accounts](#accounts)), and posts alerts to Discord.
 
 > **Paper only, not financial advice.** No orders are ever sent anywhere. The numbers are a research log for
 > checking whether a simple rule set has any edge after realistic small-account costs.
@@ -24,7 +25,9 @@ every 60 s ──► fetch closed 1m bars (period1 = last bar - 15 min) ──�
 
 The same event path runs live, at warm-up, and when a restarted job back-fills missed bars, so a day split
 across two jobs produces the same trades as one uninterrupted job. Cursors in `state.json` (`last_ts`,
-`last_decision`) make processing idempotent.
+`last_decision`, shared by all accounts) make processing idempotent. Features are computed once per 5m bar;
+then every account decides on them and fills on its own ledger, so one account can never change another's
+trades.
 
 ### Windows (America/New_York, `exchange_calendars`)
 
@@ -110,6 +113,39 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
   gross P/L (after spread and slippage, before fees) is logged too, so the signal quality can be judged
   separately from the account size. R multiples use gross P/L per unit of risk; `net_r` includes fees.
 
+### Accounts
+
+Two paper ledgers trade the same bars. **Careful** is the original rule set above (the top-level `strategy`,
+`risk` and `paper` sections). **Active** (`accounts.active` in `config.yaml`) only lists what it changes:
+
+| | Careful | Active |
+|---|---|---|
+| Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) |
+| Daily regime gate | required (regime ON) | shown as info only |
+| Opening range | not used | LONG needs close > high of the first 30 min, SHORT close < low (no entries until 10:00 ET for SPY) |
+| Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after |
+| Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) |
+| Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) |
+| Risk floor | 10 bp of fill | 20 bp of fill |
+| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) |
+| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` |
+
+A SHORT is the long math with the sign flipped: it sells at the next open (fill below the raw price), the stop
+is above the fill, the target below, breakeven once the lowest low reaches fill - 1R, then the stop trails at
+lowest low + 2 x ATR and never moves up. Exits are `COVER` (EOD, SIGNAL when the short score is <= 3, TIME,
+or STOP / TRAIL / TP on the 1m bars). The ledger reserves 100% of the cash as the short's notional and gets
+notional + P/L back at the exit (no leverage, no borrow fees). Alerts and digests are tagged `[CAREFUL]` /
+`[ACTIVE]`; the bias of the two-sided account is BULLISH or BEARISH for whichever side scores >= 6 and higher.
+
+**How to read the comparison** (first table of `reports/latest.md` and the dashboard's Performance panel):
+compare *Careful net* with *Active net with min fee* for the same costs, and *Active net* to see what a broker
+without a minimum fee would give. Gross R (fee-free) tells you whether the signals have an edge at all.
+
+**Honest expectations:** both accounts together are expected to trade about **2 times a day** across both
+symbols, often less. Don't read anything into fewer than **30 trades** per account, and don't tune before about
+**100**. With a 2R target the break-even win rate is roughly **40-48%** once spread, slippage and stops that
+trail out near breakeven are counted; a short-term win rate above that is mostly luck until the sample is large.
+
 ---
 
 ## Data caveats
@@ -147,15 +183,22 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
 ## Data branch layout (`data` branch, `_data/` locally)
 
 ```
-state/state.json                      positions, pending orders, day counters, cursors, cash per symbol, FX
-logs/signals/YYYY-MM.csv              every decision (BUY/SELL/HOLD) with all features and failed gates
-logs/trades.csv                       closed paper trades (gross and net PHP, R, MFE/MAE, exit reason)
+state/state.json                      version 2: fx_rate, cursors.<SYM> (last_ts, last_decision) and
+                                      accounts.<account>.<SYM> (cash, position, pending order, day,
+                                      entries_today, losses_today, cooldown, trade_seq)
+logs/signals/YYYY-MM.csv              every decision, one row per account (BUY/SELL/SHORT/COVER/HOLD, side,
+                                      LONG and SHORT scores, threshold) with all features and failed gates
+logs/trades.csv                       closed paper trades (account, side, gross and net PHP, R, MFE/MAE, exit reason)
 logs/runs.csv                         one row per job: counts, fetch errors, max lag per symbol, status
 bars/1m/<SYM>/YYYY-MM-DD.csv          in-window 1m bars (GC=F stored as GC_F)
-reports/latest.md, reports/summary.csv
+reports/latest.md, reports/summary.csv  (summary has one row per account, scope and basis)
 dashboard/manifest.json               dashboard status, stats, recent trades, runs, list of chart days
 dashboard/days/<SYM>/YYYY-MM-DD.json  one chart day: S/R levels, trend channel, engine VWAP/EMA, signals, trades
 ```
+
+Files written by the single-account version are upgraded automatically: the old `state.json` becomes the
+`careful` account, and an old CSV header is rewritten once with the new columns (old rows read as
+`account=careful`, `side=LONG`).
 
 ## Config reference (`config.yaml`)
 
@@ -164,10 +207,11 @@ dashboard/days/<SYM>/YYYY-MM-DD.json  one chart day: S/R levels, trend channel, 
 | `data` | source, hosts, user_agent, timeout_s, retry_delays_s, warmup_1m_range, daily_range, poll_overlap_min, fx_symbol, stale_alert_every_min |
 | `instruments.<SYM>` | source_symbols (per source, e.g. `{yahoo: GC=F}`), calendar, window (start/end `session` or HH:MM, entry_delay_min, entry_cutoff_min, flatten_min), h1_offset_min, costs (spread_bps, slippage_bps), max_data_lag_min, lag_note |
 | `regime` | sma_period, band_pct |
-| `indicators` | ema_fast, ema_slow, rsi_period, macd_fast/slow/signal, atr_period, atr_gap_reset_min, rvol_sessions, rvol_min_sessions, h1_ema |
+| `indicators` | ema_fast, ema_slow, rsi_period, macd_fast/slow/signal, atr_period, atr_gap_reset_min, rvol_sessions, rvol_min_sessions, h1_ema, opening_range_min |
 | `strategy` | weights, buy_score, sell_score, bullish_score, rsi_zone, rsi_max_entry, fresh_lookback_bars, rvol_min, atr_bps_range, data_jump_pct, data_jump_window_min, max_entries_per_day, cooldown_min, cooldown_after_stop_min |
 | `risk` | atr_mult, min_risk_bps, take_profit_r (null disables), breakeven_r, trail_atr_mult |
-| `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min |
+| `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min, min_fee_scenario_php (optional: the "what if PHP 25/side" in reports and alerts) |
+| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min. Without `accounts` only Careful runs |
 | `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
 | `notify` | digest_every_min, log_channel_prefix, max_chars |
 | `storage` | data_dir |
@@ -190,7 +234,7 @@ python -m signals.dashboard --data-dir _data --rebuild                  # rebuil
 Without `ALERT_WEBHOOK_URL` / bot credentials the Discord messages are only logged. Without `PERSIST_GIT=1`
 nothing is committed.
 
-Discord: `ALERT_WEBHOOK_URL` gets BUY / SELL / STALE / ERROR alerts. With `DISCORD_BOT_TOKEN`,
+Discord: `ALERT_WEBHOOK_URL` gets BUY / SELL / SHORT / COVER / STALE / ERROR alerts. With `DISCORD_BOT_TOKEN`,
 `DISCORD_GUILD_ID` and `LOG_CATEGORY_ID` the bot posts the session start, an hourly digest and the session end
 summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted.
 
@@ -198,14 +242,18 @@ summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted
 
 `reports/latest.md` is rebuilt at the end of every session:
 
-- **Overall, gross vs net**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
+- **Careful vs Active**: the accounts side by side (net, and Active with the PHP 25/side fee), plus trades per
+  symbol-day; then Active by side, by entry threshold and by regime alignment (a LONG with the regime ON or a
+  SHORT with it OFF).
+- **Per account, gross vs net (vs net with min fee)**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
   (flagged "insufficient sample" below 30 trades, "not significant" if the interval contains 0), profit
   factor, max drawdown (PHP and cumulative R), % positive days, Sharpe (only with >= 20 trading days).
 - **Breakdowns** by symbol, exit reason, entry hour (ET) and entry score.
-- **Signal quality**: forward returns +15/+30/+60 min (bps, from archived 1m closes) per score bucket (0-3,
-  4-6, 7-10) and for rows that scored >= 7 but failed a gate. If the 7-10 bucket does not beat 0-3, the score
+- **Signal quality** per account: forward returns +15/+30/+60 min (bps, from archived 1m closes, sign flipped
+  for SHORT rows so a gain is always positive) per score bucket (0-3, 4-6, 7-10) and for rows that reached the
+  lowest entry score but failed a gate. If the 7-10 bucket does not beat 0-3, the score
   is not predictive.
-- **Benchmark**: each day's window buy-and-hold vs the strategy's net P/L.
+- **Benchmark**: each day's window buy-and-hold vs each account's net P/L.
 
 Gross shows whether the signals work; net shows whether they work for a PHP 500 account with PHP 25 fees.
 
@@ -231,12 +279,13 @@ tab or press **Refresh**. If you were on the newest day it follows the next one 
 | Control | Default | What it does |
 |---|---|---|
 | Symbol / Day | SPY / newest day | which archived day to chart |
+| Account Both / Careful / Active | Both | which account's status cards, trades, signals and markers to show (the comparison table always shows both) |
 | Bars 1m / 5m | 5m | 5m bars are built from the 1m bars like the engine (epoch-aligned buckets) |
 | Style Candles / Baseline | Candles | Baseline colors the close above/below the day's first open (dotted "Open" line) |
 | Time ET / PH | ET | axis and table times in New York or Manila time |
 | Theme | your system setting | dark / light |
 | Support/Resistance | on | yellow price lines, labelled R/S + number of touches (thicker at 3+) |
-| Trades | on | BUY / exit markers (exit reason and R); Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
+| Trades | on | entry / exit markers: LONG `BUY` arrow up below the bar, SHORT `SHORT` arrow down above it, exits the other way with reason and R; Active's markers start with `A`. Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
 | VWAP | on | the engine's session VWAP |
 | Trend channel | off | regression channel over the day's last 5m bars; the legend shows its direction and r² |
 | EMA 9/21 | off | the engine's EMA fast/slow |
@@ -291,7 +340,6 @@ served from.
 
 - **Swing ledger (miranda rules): daily SMA200 ±2% switch + 1h close > EMA20 + RSI<70, hold overnight, stop
   entry−3×ATR22, exit when switch OFF — run as a second paper ledger for comparison; skipped in v1 by choice.**
-- Short side (SELL to open) for BEARISH regimes.
 - OANDA or broker data source for XAUUSD / US500 (`source_symbols` already maps per source; add a class in
   `signals/sources.py` and `get_source`).
 - Backtest (v1.1) over Yahoo 5m (60 days) and the archived 1m bars.
@@ -318,3 +366,7 @@ served from.
 12. [ ] Move the crypto code to project-miranda-ai if it isn't there already (the tag keeps it reachable).
 13. [ ] Enable the dashboard: Settings -> Pages -> Deploy from a branch -> `main` `/docs` -> Save, then open
     https://darwinjay234.github.io/html-sandbox-v1/ after 1-2 minutes.
+14. [ ] After merging the Active account: nothing to run by hand. The first session migrates `state.json`,
+    upgrades the CSV headers, and rebuilds every dashboard day bundle because the manifest schema changed
+    (`python -m signals.dashboard --data-dir _data --rebuild` is not required). Judge Active only after
+    ~30 trades.
