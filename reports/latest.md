@@ -1,6 +1,6 @@
 # SPY / gold paper signal report
 
-Generated 2026-12-01 18:50 UTC. Paper only, not financial advice.
+Generated 2026-12-01 21:04 UTC. Paper only, not financial advice.
 
 ## Careful vs Active (all symbols)
 
@@ -121,25 +121,25 @@ No closed trades yet.
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 86 | -1.428 | -3.634 | -7.345 |
-| 4-6 | 75 | 5.587 | 6.127 | 8.033 |
-| 7-10 | 93 | -5.877 | -6.831 | -3.302 |
-| S>=7 but gate failed | 93 | -5.877 | -6.831 | -3.302 |
+| 0-3 | 86 | -1.418 | -3.620 | -7.334 |
+| 4-6 | 84 | 5.429 | 6.132 | 8.070 |
+| 7-10 | 110 | -4.757 | -5.447 | -2.084 |
+| S>=7 but gate failed | 110 | -4.757 | -5.447 | -2.084 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 50 | -2.196 | -3.780 | 8.129 |
-| 7-10 | 64 | 1.570 | 3.823 | 11.624 |
-| S>=6 but gate failed | 82 | -0.736 | 0.674 | 14.587 |
+| 4-6 | 59 | -1.411 | -1.898 | 8.181 |
+| 7-10 | 81 | 1.258 | 3.362 | 9.841 |
+| S>=6 but gate failed | 106 | -0.248 | 1.424 | 11.883 |
 
 ## Benchmark: window buy-and-hold vs each account
 
 | day | symbol | buy&hold % | Careful net PHP | Active net PHP |
 |---|---|---|---|---|
 | 2026-11-30 | SPY | 0.031 | 0.000 | 0.000 |
-| 2026-12-01 | SPY | 0.414 | 0.000 | -1.428 |
+| 2026-12-01 | SPY | 0.495 | 0.000 | -1.428 |
 | 2026-11-30 | GC=F | -0.234 | 0.000 | 0.000 |
-| 2026-12-01 | GC=F | -1.668 | 0.000 | 2.545 |
+| 2026-12-01 | GC=F | -1.670 | 0.000 | 2.545 |
