@@ -122,6 +122,8 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
 - **XAUUSD=X (spot gold) is not available** on Yahoo's chart API, so the futures contract is used.
 - 1m history is limited to 8 days per request (`range=7d` works, `1mo` returns 422). Yahoo sometimes leaves
   gaps (for example the last minutes of the 2026-11-27 early close have no prices).
+- **The first bar of a `period1` request is partial** (volume 0 or tiny, open slightly off), so incremental
+  polls drop it and keep the stored copy; the warm-up `range` request is unaffected.
 - A failed fetch marks the symbol STALE: no new entries, exits are applied when data returns, and a Discord
   alert is sent at most every 30 min per symbol.
 
