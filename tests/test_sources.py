@@ -3,6 +3,7 @@ import json
 import pytest
 import requests
 
+from signals.bars import merge_bars
 from signals.sources import FetchError, YahooSource, closed_1m_bars, fetch_fx
 from tests.conftest import BASE_CFG, FIXTURES, chart, et, fixture_bars
 
@@ -79,13 +80,13 @@ def test_429_retry_and_host_failover():
     assert session.calls[0]["headers"]["User-Agent"] == "research-client/1.0"
     assert session.calls[0]["timeout"] == 10
     assert session.calls[0]["params"]["period1"] == "1799990000"
-    assert batch.data_time == et("2026-11-27", "13:00") and len(batch.bars) == 196
+    assert batch.data_time == et("2026-11-27", "13:00") and len(batch.bars) == 195    # first period1 bar dropped
 
 
 def test_network_error_fails_over_and_exhausted_retries_raise():
     yahoo, session, sleeps = source([requests.ConnectionError("down"), FakeResponse(200, payload("chart_SPY.json"))])
     assert yahoo.fetch_1m("SPY", None).source == "yahoo"
-    assert session.calls[-1]["params"]["range"] == "5d"
+    assert session.calls[-1]["params"]["range"] == "7d"
     yahoo, session, sleeps = source([FakeResponse(500)] * 6)
     with pytest.raises(FetchError):
         yahoo.fetch_1m("SPY", None)
@@ -108,3 +109,34 @@ def test_fetch_fx_uses_last_daily_close():
                                                           "close": [57.5, 58.25], "volume": [0, 0]}]}}]}}
     yahoo, _, _ = source([FakeResponse(200, fx)])
     assert fetch_fx(yahoo, "PHP=X") == 58.25
+
+
+def minute_payload(ts: list, volumes: list) -> dict:
+    """Chart payload of 1m bars at `ts`; data time is one minute after the last bar so all are closed."""
+    close = [100.0 + i for i in range(len(ts))]
+    quote = {"open": close, "high": close, "low": close, "close": close, "volume": volumes}
+    return {"chart": {"result": [{"meta": {"regularMarketTime": ts[-1] + 60}, "timestamp": ts,
+                                  "indicators": {"quote": [quote]}}]}}
+
+
+def test_period1_fetch_drops_partial_first_bar():
+    ts = [600, 660, 720]
+    yahoo, _, _ = source([FakeResponse(200, minute_payload(ts, [0, 5, 7]))])
+    bars = yahoo.fetch_1m("SPY", start=600).bars
+    assert bars["ts"].tolist() == [660, 720]
+    assert bars["volume"].tolist() == [5.0, 7.0]
+
+
+def test_warmup_fetch_keeps_first_bar():
+    ts = [600, 660, 720]
+    yahoo, _, _ = source([FakeResponse(200, minute_payload(ts, [3, 5, 7]))])
+    assert yahoo.fetch_1m("SPY", start=None).bars["ts"].tolist() == ts
+
+
+def test_overlapping_polls_keep_stored_volume():
+    yahoo, _, _ = source([FakeResponse(200, minute_payload([600, 660, 720], [3, 5, 7])),
+                          FakeResponse(200, minute_payload([660, 720, 780], [0, 7, 9]))])
+    stored = yahoo.fetch_1m("SPY", start=None).bars
+    stored = merge_bars(stored, yahoo.fetch_1m("SPY", start=660).bars)
+    assert stored["ts"].tolist() == [600, 660, 720, 780]
+    assert stored["volume"].tolist() == [3.0, 5.0, 7.0, 9.0]

@@ -143,7 +143,11 @@ class YahooSource:
         data_time = (result.get("meta") or {}).get("regularMarketTime")
         if data_time is None:
             raise FetchError(f"Yahoo {symbol}: meta.regularMarketTime missing")
-        return BarBatch(closed_1m_bars(raw_ts, quote, int(data_time)), int(data_time), self.name)
+        bars = closed_1m_bars(raw_ts, quote, int(data_time))
+        if start is not None and len(raw_ts):
+            # Yahoo builds the first bar of a period1 window from partial data (volume 0 or tiny, open slightly off).
+            bars = bars.loc[bars["ts"] != int(raw_ts[0])].reset_index(drop=True)
+        return BarBatch(bars, int(data_time), self.name)
 
     def fetch_daily(self, symbol: str, range_: str) -> pd.DataFrame:
         result = self._chart(symbol, {"interval": "1d", "range": range_})

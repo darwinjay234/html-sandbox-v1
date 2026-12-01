@@ -7,7 +7,7 @@ data:
   user_agent: research-client/1.0      # the default python-requests agent gets HTTP 429
   timeout_s: 10
   retry_delays_s: [1, 3]               # retried on HTTP 429 / 5xx, both hosts per attempt
-  warmup_1m_range: 5d                  # Yahoo 1m max is 8 days per request (7d ok, 1mo -> 422)
+  warmup_1m_range: 7d                  # Yahoo 1m max is 8 days per request (1mo -> 422); 5d left gold rvol <3 prior sessions in holiday weeks
   daily_range: 2y
   poll_overlap_min: 15                 # each minute: period1 = last bar ts - 15 min
   fx_symbol: PHP=X                     # USD/PHP, fetched once at session start
