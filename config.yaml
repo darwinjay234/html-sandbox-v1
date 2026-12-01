@@ -103,7 +103,7 @@ schedule:
   poll_tail_min: 2
   max_runtime_min: 340
   loop_offset_s: 3
-  checkpoint_every_min: 60
+  checkpoint_every_min: 15             # also refreshes the dashboard JSON
   event_blackouts_file: event_blackouts.yaml
 
 notify:
@@ -113,3 +113,7 @@ notify:
 
 storage:
   data_dir: _data
+
+dashboard:                             # JSON for the GitHub Pages chart (docs/), written at every checkpoint
+  levels: {sessions: 5, pivot_bars: 3, cluster_atr: 0.5, min_touches: 2, min_separation_atr: 1.0, per_side: 3}
+  channel: {bars: 36, min_bars: 12, stdev_mult: 2.0}

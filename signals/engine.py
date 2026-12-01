@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import time
 
-from signals import notify, report
+from signals import dashboard, notify, report
 from signals.bars import completed_5m_buckets, merge_bars
 from signals.paper import close_position, intrabar_exit, open_long, update_trailing
 from signals.persist import git_checkpoint
@@ -88,7 +88,7 @@ class Engine:
             if self._polling(symbol, now):
                 self._poll(symbol, now)
         if now - self.last_checkpoint >= self.cfg["schedule"]["checkpoint_every_min"] * 60:
-            self._checkpoint("Hourly signal checkpoint")
+            self._checkpoint("Periodic signal checkpoint")
         if self.announce and now - self.last_digest >= self.cfg["notify"]["digest_every_min"] * 60:
             self.last_digest = now
             self.notifier.log(notify.format_digest(self._digest_info(now)))
@@ -296,6 +296,10 @@ class Engine:
     def _checkpoint(self, message: str) -> None:
         self._archive()
         self.store.save_state(self.state)
+        try:
+            dashboard.write_dashboard(self.store, self.cfg, self.clock())
+        except Exception as exc:  # noqa: BLE001 - a dashboard bug must never block the data push
+            LOGGER.exception("Dashboard update failed: %s", exc)
         self.checkpoint(str(self.store.root), message)
         self.last_checkpoint = self.clock()
 

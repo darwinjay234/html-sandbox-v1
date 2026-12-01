@@ -1,10 +1,12 @@
 """Engine over a recorded SPY day (2026-11-25) with a fake source and clock: no network, deterministic."""
 
 import copy
+import json
 
 import pandas as pd
 import pytest
 
+from signals import dashboard
 from signals.engine import Engine
 from signals.store import Store
 from tests.conftest import BASE_CFG, FakeClock, FakeNotifier, FakeSource, et, fixture_bars, rising_daily
@@ -152,3 +154,32 @@ def test_reprocessing_is_idempotent(spy_cfg, tmp_path):
     engine.process_new_bars("SPY")
     engine.on_minute(clock.t)                              # same minute again: same bars
     assert read(tmp_path / "logs" / "signals" / "2026-11.csv") == before
+
+
+def strict_json(path):
+    def bad(token):
+        raise ValueError(f"non-standard JSON token {token}")
+    return json.loads(read(path), parse_constant=bad)
+
+
+def test_checkpoint_writes_dashboard(full_run):
+    data_dir = full_run[0]
+    manifest = strict_json(data_dir / "dashboard" / "manifest.json")
+    assert manifest["symbols"]["SPY"]["dates"] == [DAY]
+    bundle = strict_json(data_dir / "dashboard" / "days" / "SPY" / f"{DAY}.json")
+    trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+    assert [t["trade_id"] for t in bundle["trades"]] == trades["trade_id"].tolist()
+    assert len(bundle["indicators"]["t"]) == 78 and bundle["levels"]["sessions"] == [DAY]
+
+
+def test_dashboard_failure_does_not_block_checkpoint(spy_cfg, tmp_path, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("dashboard bug")
+    monkeypatch.setattr(dashboard, "write_dashboard", boom)
+    calls = []
+    clock = FakeClock(et(DAY, "10:00") + 3)
+    engine, _, _ = make_engine(spy_cfg, tmp_path, clock)
+    engine.checkpoint = lambda *args: calls.append(args)
+    engine.warm_up()
+    engine._checkpoint("test")
+    assert calls == [(str(tmp_path), "test")]

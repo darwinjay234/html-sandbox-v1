@@ -91,3 +91,8 @@ def test_config_validation(cfg):
     window = dict(cfg["instruments"]["SPY"]["window"], start="9:30am")
     with pytest.raises(ValueError, match="window.start"):
         validate_config(dict(cfg, instruments={"SPY": dict(cfg["instruments"]["SPY"], window=window)}))
+    with pytest.raises(ValueError, match="dashboard"):
+        validate_config({key: value for key, value in cfg.items() if key != "dashboard"})
+    levels = dict(cfg["dashboard"]["levels"], cluster_atr=-0.5)
+    with pytest.raises(ValueError, match="cluster_atr"):
+        validate_config(dict(cfg, dashboard=dict(cfg["dashboard"], levels=levels)))

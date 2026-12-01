@@ -76,7 +76,7 @@ def trade_stats(pnl: pd.Series, r: pd.Series, days: pd.Series, start_equity: flo
     return out
 
 
-def _prepare_trades(trades: pd.DataFrame) -> pd.DataFrame:
+def prepare_trades(trades: pd.DataFrame) -> pd.DataFrame:
     if trades.empty:
         return trades
     trades = trades.copy()
@@ -84,6 +84,20 @@ def _prepare_trades(trades: pd.DataFrame) -> pd.DataFrame:
     trades["entry_hour"] = _et(trades["entry_ts"]).dt.hour
     trades["exit_day"] = trades["exit_et"].dt.date
     return trades.sort_values("exit_et").reset_index(drop=True)
+
+
+def summary_frame(trades: pd.DataFrame, symbols: list[str], per_symbol: float) -> pd.DataFrame:
+    """One row per scope (all + each symbol) and basis (gross/net); trades come from prepare_trades."""
+    summary = []
+    scopes = [("all", trades, per_symbol * len(symbols))]
+    if not trades.empty:
+        scopes += [(symbol, trades[trades["symbol"] == symbol], per_symbol) for symbol in symbols]
+    for scope, frame, start in scopes:
+        for basis, (pnl_col, r_col) in BASES.items():
+            stats = (trade_stats(frame[pnl_col], frame[r_col], frame["exit_day"], start)
+                     if not frame.empty else {"n": 0})
+            summary.append({"scope": scope, "basis": basis, **stats})
+    return pd.DataFrame(summary)
 
 
 def _fmt(value) -> str:
@@ -158,20 +172,11 @@ def benchmark(store: Store, symbols: list[str], trades: pd.DataFrame, start_equi
 def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
     symbols = list(cfg["instruments"])
     per_symbol = float(cfg["paper"]["starting_equity_php_per_symbol"])
-    trades = _prepare_trades(store.load_trades())
+    trades = prepare_trades(store.load_trades())
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = ["# SPY / gold paper signal report", "", f"Generated {now}. Paper only, not financial advice.", ""]
 
-    summary = []
-    scopes = [("all", trades, per_symbol * len(symbols))]
-    if not trades.empty:
-        scopes += [(symbol, trades[trades["symbol"] == symbol], per_symbol) for symbol in symbols]
-    for scope, frame, start in scopes:
-        for basis, (pnl_col, r_col) in BASES.items():
-            stats = (trade_stats(frame[pnl_col], frame[r_col], frame["exit_day"], start)
-                     if not frame.empty else {"n": 0})
-            summary.append({"scope": scope, "basis": basis, **stats})
-    summary_df = pd.DataFrame(summary)
+    summary_df = summary_frame(trades, symbols, per_symbol)
 
     lines += ["## Overall (both symbols)", ""]
     overall = summary_df[summary_df["scope"] == "all"].set_index("basis")
