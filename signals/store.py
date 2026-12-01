@@ -1,4 +1,4 @@
-"""Data directory layout: state/state.json, logs/*.csv, bars/1m/<SYM>/<date>.csv, reports/."""
+"""Data directory layout: state/state.json, logs/*.csv, bars/1m/<SYM>/<date>.csv, reports/, dashboard/."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import pandas as pd
 
 from signals.bars import merge_bars
 from signals.paper import TRADE_COLUMNS
+from signals.sources import empty_bars
 
 SIGNAL_COLUMNS = ["decision_ts", "bar_ts", "symbol", "data_lag_s", "close", "regime_on", "sma200", "pct_vs_sma",
                   "ema9", "ema21", "vwap", "rsi", "macd_hist", "atr", "rvol", "h1_close", "h1_ema20", "score",
@@ -41,6 +42,18 @@ def new_symbol_state(cash_php: float) -> dict:
             "cooldown_until": None, "last_ts": None, "last_decision": None, "trade_seq": 0}
 
 
+def _write_text(path: Path, text: str) -> None:
+    """Write via a temp file and os.replace so readers never see a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.replace(tmp, path)  # atomic on Linux (CI)
+    except PermissionError:  # Windows can briefly lock the target; fall back to a direct write
+        path.write_text(text, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
+
+
 class Store:
     def __init__(self, data_dir: str | Path) -> None:
         self.root = Path(data_dir)
@@ -57,15 +70,13 @@ class Store:
         return state
 
     def save_state(self, state: dict) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(state, indent=2, sort_keys=True)
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        try:
-            os.replace(tmp, self.state_path)  # atomic on Linux (CI)
-        except PermissionError:  # Windows can briefly lock the target; fall back to a direct write
-            self.state_path.write_text(text, encoding="utf-8")
-            tmp.unlink(missing_ok=True)
+        _write_text(self.state_path, json.dumps(state, indent=2, sort_keys=True))
+
+    def write_json(self, relative: str, obj) -> Path:
+        """Compact strict JSON (no NaN/inf) at root/relative; returns the path."""
+        path = self.root / relative
+        _write_text(path, json.dumps(obj, separators=(",", ":"), allow_nan=False, ensure_ascii=False))
+        return path
 
     def _append(self, path: Path, columns: list[str], row: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -104,10 +115,21 @@ class Store:
         path = self.root / "logs" / "trades.csv"
         return pd.read_csv(path) if path.exists() else pd.DataFrame(columns=TRADE_COLUMNS)
 
-    def load_signals(self) -> pd.DataFrame:
+    def load_signals(self, months: list[str] | None = None) -> pd.DataFrame:
+        """All monthly signal logs, or only the given YYYY-MM months."""
         files = sorted((self.root / "logs" / "signals").glob("*.csv"))
+        if months is not None:
+            files = [path for path in files if path.stem in set(months)]
         frames = [pd.read_csv(path) for path in files]
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=SIGNAL_COLUMNS)
+
+    def archived_days(self, symbol: str) -> list[str]:
+        """Sorted YYYY-MM-DD dates that have an archived 1m bar file."""
+        return sorted(path.stem for path in self.bars_path(symbol, "x").parent.glob("*.csv"))
+
+    def load_day_bars(self, symbol: str, day: str) -> pd.DataFrame:
+        path = self.bars_path(symbol, day)
+        return pd.read_csv(path) if path.exists() else empty_bars()
 
     def load_archived_bars(self, symbol: str) -> pd.DataFrame:
         files = sorted((self.root / "bars" / "1m" / safe_symbol(symbol)).glob("*.csv"))

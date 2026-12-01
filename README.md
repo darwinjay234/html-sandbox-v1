@@ -139,7 +139,8 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
   the same event path. Triggers after the day is over exit at once.
 - Keep the repository **public**: Actions minutes are free for public repos.
 - The job checks out the orphan `data` branch into `_data/` and commits/pushes it (`signals/persist.py`) on
-  every trade, every 60 min and at the end (plus an `if: always()` final step).
+  every trade, every 15 min (`schedule.checkpoint_every_min`) and at the end (plus an `if: always()` final step).
+  Each checkpoint also rewrites the dashboard JSON (see [Dashboard](#dashboard)).
 
 ## Data branch layout (`data` branch, `_data/` locally)
 
@@ -150,6 +151,8 @@ logs/trades.csv                       closed paper trades (gross and net PHP, R,
 logs/runs.csv                         one row per job: counts, fetch errors, max lag per symbol, status
 bars/1m/<SYM>/YYYY-MM-DD.csv          in-window 1m bars (GC=F stored as GC_F)
 reports/latest.md, reports/summary.csv
+dashboard/manifest.json               dashboard status, stats, recent trades, runs, list of chart days
+dashboard/days/<SYM>/YYYY-MM-DD.json  one chart day: S/R levels, trend channel, engine VWAP/EMA, signals, trades
 ```
 
 ## Config reference (`config.yaml`)
@@ -166,6 +169,7 @@ reports/latest.md, reports/summary.csv
 | `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
 | `notify` | digest_every_min, log_channel_prefix, max_chars |
 | `storage` | data_dir |
+| `dashboard` | levels (sessions, pivot_bars, cluster_atr, min_touches, min_separation_atr, per_side), channel (bars, min_bars, stdev_mult) |
 
 The config is validated on load; a missing key or out-of-range value stops the job before it trades.
 
@@ -178,6 +182,7 @@ python run_session.py --mode probe                                      # fetch 
 python run_session.py --mode once --data-dir _data                      # one warm-up + one decision pass
 python run_session.py --mode session --data-dir _data --max-runtime-min 60
 python -m signals.report --data-dir _data                               # rebuild reports/latest.md
+python -m signals.dashboard --data-dir _data --rebuild                  # rebuild all dashboard JSON
 ```
 
 Without `ALERT_WEBHOOK_URL` / bot credentials the Discord messages are only logged. Without `PERSIST_GIT=1`
@@ -201,6 +206,82 @@ summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted
 - **Benchmark**: each day's window buy-and-hold vs the strategy's net P/L.
 
 Gross shows whether the signals work; net shows whether they work for a PHP 500 account with PHP 25 fees.
+
+---
+
+## Dashboard
+
+**https://darwinjay234.github.io/html-sandbox-v1/** - a read-only chart of each day's bars with the engine's
+levels, indicators, signals and paper trades, plus status, performance and job health. Paper only.
+
+**One-time setup:** repo Settings -> Pages -> Build and deployment: "Deploy from a branch", branch `main`,
+folder `/docs` -> Save. Wait 1-2 minutes for the first deploy.
+
+**How it updates:** nothing to do by hand. At every engine checkpoint (every ~15 min, on each BUY/SELL and at
+session end) `signals/dashboard.py` writes `dashboard/` JSON to the `data` branch, which is pushed with the rest
+of the data. The page (`docs/index.html`, `docs/app.js`, `docs/style.css`, plain JavaScript, no build step)
+reads it straight from `raw.githubusercontent.com`; GitHub's cache adds up to 5 minutes. While the tab is
+visible on weekdays 08:00-16:30 ET the page re-checks every 5 minutes, and also when you switch back to the
+tab or press **Refresh**. If you were on the newest day it follows the next one automatically.
+
+**Controls** (remembered in your browser):
+
+| Control | Default | What it does |
+|---|---|---|
+| Symbol / Day | SPY / newest day | which archived day to chart |
+| Bars 1m / 5m | 5m | 5m bars are built from the 1m bars like the engine (epoch-aligned buckets) |
+| Style Candles / Baseline | Candles | Baseline colors the close above/below the day's first open (dotted "Open" line) |
+| Time ET / PH | ET | axis and table times in New York or Manila time |
+| Theme | your system setting | dark / light |
+| Support/Resistance | on | yellow price lines, labelled R/S + number of touches (thicker at 3+) |
+| Trades | on | BUY / exit markers (exit reason and R); Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
+| VWAP | on | the engine's session VWAP |
+| Trend channel | off | regression channel over the day's last 5m bars; the legend shows its direction and r² |
+| EMA 9/21 | off | the engine's EMA fast/slow |
+
+Click a row under **Recent trades** to jump to that trade's day and draw its lines.
+
+**VWAP/EMA are the engine's decision-time values** (from `logs/signals`), not recomputed in the browser: the
+live Yahoo volumes the engine saw differ from the archived bars, so a recomputation would not match the
+decisions. Each value is plotted at its 5m bar (on the 1m chart at that bucket's last minute).
+
+**Support/resistance** (`dashboard.levels`): the 1m bars of the last `sessions` (5) archived days up to the
+chart day are resampled to 5m. A swing high is a 5m bar whose high is above the `pivot_bars` (3) bars before it
+and at least as high as the 3 after it (swing low mirrored). Pivots are grouped by price into clusters no wider
+than `cluster_atr` (0.5) x ATR14 of the 5m bars. Clusters with fewer than `min_touches` (2) pivots are dropped;
+the rest are taken strongest first (most touches, then most recent) and skipped if closer than
+`min_separation_atr` (1.0) x ATR to one already taken. The `per_side` (3) nearest above the last close are
+resistance (R), the 3 nearest at or below it support (S).
+
+**Trend channel** (`dashboard.channel`): a least-squares line through the last `bars` (36 = 3 h) 5m closes of
+the chart day, with bands at +- `stdev_mult` (2.0) x the standard deviation of the residuals. Needs at least
+`min_bars` (12) bars. Direction is "flat" when the fitted move over the window is smaller than one standard
+deviation, else up/down; r² near 0 means there is no real trend.
+
+**Local preview** (no push needed):
+
+```bash
+git worktree add _data data                                   # or: git worktree add --detach _data origin/data
+python -m signals.dashboard --data-dir _data --rebuild
+python -m http.server 8000                                    # from the repo root
+# open http://localhost:8000/docs/?data=/_data/
+git worktree remove _data --force                             # when done
+```
+
+`?data=<url>` points the page at any data folder; without it the page reads the `data` branch of the repo it is
+served from.
+
+**Troubleshooting**
+
+- *Blank page or "chart library did not load"*: the chart script comes from cdn.jsdelivr.net; check that it
+  is not blocked and reload. The browser console (F12) shows any error.
+- *"No dashboard data yet"*: `dashboard/manifest.json` is not on the data branch yet; it appears after the
+  engine's next checkpoint, or run `python -m signals.dashboard --data-dir _data` and push the data branch.
+- *"GitHub rate limit, retry in a few minutes"* (HTTP 429): raw.githubusercontent.com throttles many quick
+  reloads; wait a few minutes.
+- *Stale numbers*: the header shows when the data was generated. Up to ~20 min old during a session is normal
+  (15 min checkpoint + 5 min cache); much older means the job is not running - check **Health** and the
+  Actions tab.
 
 ---
 
@@ -233,3 +314,5 @@ Gross shows whether the signals work; net shows whether they work for a PHP 500 
 11. [ ] Keep the repo public (free Actions minutes). Committing every 60 days isn't required for
     `workflow_dispatch`, but keep the repo active.
 12. [ ] Move the crypto code to project-miranda-ai if it isn't there already (the tag keeps it reachable).
+13. [ ] Enable the dashboard: Settings -> Pages -> Deploy from a branch -> `main` `/docs` -> Save, then open
+    https://darwinjay234.github.io/html-sandbox-v1/ after 1-2 minutes.

@@ -25,11 +25,14 @@ REQUIRED = {
                  "max_runtime_min", "loop_offset_s", "checkpoint_every_min", "event_blackouts_file"],
     "notify": ["digest_every_min", "log_channel_prefix", "max_chars"],
     "storage": ["data_dir"],
+    "dashboard": ["levels", "channel"],
 }
 INSTRUMENT_KEYS = ["source_symbols", "calendar", "window", "h1_offset_min", "costs", "max_data_lag_min"]
 WINDOW_KEYS = ["start", "end", "entry_delay_min", "entry_cutoff_min", "flatten_min"]
 WEIGHT_KEYS = ["ema_trend", "above_vwap", "macd_hist_pos", "macd_hist_rising", "rsi_zone", "fresh_trigger",
                "rvol", "h1_trend"]
+LEVEL_KEYS = ["sessions", "pivot_bars", "cluster_atr", "min_touches", "min_separation_atr", "per_side"]
+CHANNEL_KEYS = ["bars", "min_bars", "stdev_mult"]
 TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 
 
@@ -110,3 +113,13 @@ def validate_config(cfg: dict) -> None:
     _positive(cfg["schedule"]["max_runtime_min"], "schedule.max_runtime_min")
     if cfg["notify"]["max_chars"] > 2000:
         raise ValueError("config notify.max_chars must be <= 2000 (Discord limit)")
+
+    dash = cfg["dashboard"]
+    for name, keys in (("levels", LEVEL_KEYS), ("channel", CHANNEL_KEYS)):
+        if not isinstance(dash[name], dict):
+            raise ValueError(f"config dashboard.{name} must be a mapping")
+        _require(dash[name], keys, f"dashboard.{name}")
+        for key in keys:
+            _positive(dash[name][key], f"dashboard.{name}.{key}")
+    if dash["levels"]["min_touches"] < 1:
+        raise ValueError("config dashboard.levels.min_touches must be >= 1")

@@ -62,4 +62,5 @@ jobs:
       run: |
         git -C _data config user.name "github-actions[bot]"
         git -C _data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        python -m signals.dashboard --data-dir _data || echo "dashboard update skipped"
         python -m signals.persist --final --data-dir _data
