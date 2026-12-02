@@ -10,8 +10,8 @@ import pytest
 from signals import dashboard
 from signals.engine import Engine
 from signals.store import SIGNAL_COLUMNS, Store
-from tests.conftest import (BASE_CFG, FIXTURES, FakeClock, FakeNotifier, FakeSource, FakeVenue, et, fixture_bars,
-                            rising_daily)
+from tests.conftest import (BASE_CFG, FIXTURES, FakeClock, FakeNews, FakeNotifier, FakeSource, FakeVenue, et,
+                            fixture_bars, rising_daily)
 
 DAY = "2026-11-25"
 SPY_BARS = fixture_bars("spy_7d.json")
@@ -54,10 +54,10 @@ def mirror_run(tmp_path_factory):
     return data_dir, full_day(cfg, data_dir, mirrored(SPY_BARS))
 
 
-def make_engine(cfg, data_dir, clock, bars=SPY_BARS, day=DAY):
+def make_engine(cfg, data_dir, clock, bars=SPY_BARS, day=DAY, news=None):
     source = FakeSource({"SPY": bars}, {"SPY": rising_daily(day)}, clock)
     notifier = FakeNotifier()
-    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None)
+    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None, news=news)
     return engine, source, notifier
 
 
@@ -67,9 +67,9 @@ def run_minutes(engine, clock, until: int) -> None:
         engine.on_minute(clock.t)
 
 
-def full_day(cfg, data_dir, bars=SPY_BARS) -> FakeNotifier:
+def full_day(cfg, data_dir, bars=SPY_BARS, news=None) -> FakeNotifier:
     clock = FakeClock(et(DAY, "09:20") + 3)
-    engine, _, notifier = make_engine(cfg, data_dir, clock, bars=bars)
+    engine, _, notifier = make_engine(cfg, data_dir, clock, bars=bars, news=news)
     engine.warm_up()
     run_minutes(engine, clock, et(DAY, "16:10"))
     engine.finish()
@@ -291,6 +291,31 @@ def test_v1_state_migrates_on_warm_up(spy_cfg, tmp_path):
     assert saved["cursors"]["SPY"]["last_ts"] == 1796072340
     assert set(saved["accounts"]) == {"careful", "active"}
     assert saved["accounts"]["careful"]["SPY"]["day"] == DAY and saved["accounts"]["active"]["SPY"]["cash_php"] == 500
+
+
+# ----- news blackout ------------------------------------------------------------------------------------
+NEWS_ROWS = [{"title": "Test release", "country": "USD", "date": f"{DAY}T13:30:00-05:00", "impact": "High"}]
+
+
+def test_news_window_exits_careful_and_leaves_active_alone(spy_cfg, tmp_path, full_run):
+    notifier = full_day(spy_cfg, tmp_path, news=FakeNews(NEWS_ROWS))          # window 13:15-14:00 ET
+    trades, _ = careful_rows(tmp_path)
+    golden = pd.read_csv(FIXTURES / "careful_golden_trades.csv")
+    assert_same_trades(trades.iloc[:1], golden.iloc[:1])                      # trade #1 ends before the window
+    assert trades["trade_id"].tolist() == golden["trade_id"].tolist()
+    second = trades.iloc[1]
+    assert (second["exit_reason"], second["exit_ts"]) == ("NEWS", "2026-11-25T18:15:00Z")
+    assert (tmp_path / "news" / "ff_2026-11-22.json").exists()
+    assert any("\nNews today (feed): 13:15-14:00 Test release | rule on: Careful" in text for text in notifier.logs)
+
+    def active(data_dir):
+        trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+        signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv", dtype=str, keep_default_na=False)
+        return (trades[trades["account"] == "active"].reset_index(drop=True),
+                signals[signals["account"] == "active"].reset_index(drop=True))
+    news_trades, news_signals = active(tmp_path)
+    base_trades, base_signals = active(full_run[0])
+    assert news_trades.equals(base_trades) and news_signals.equals(base_signals)
 
 
 # ----- Coins.ph account (GC=F only, priced from a fake Coins.ph book) -------------------------------------

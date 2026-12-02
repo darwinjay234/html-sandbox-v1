@@ -10,6 +10,7 @@ import time
 from signals import notify
 from signals.config import load_config, resolve_accounts
 from signals.engine import Engine
+from signals.news import get_news_feed, parse_feed, week_start
 from signals.sessions import day_windows, et_date, fmt_et, is_trading_day
 from signals.sources import fetch_fx, get_source
 from signals.store import Store
@@ -64,8 +65,11 @@ def run_session(cfg: dict, engine: Engine, clock=time.time, sleep=time.sleep,
     return 0
 
 
-def probe(cfg: dict, source, notifier, clock=time.time, venue=None) -> int:
-    """Fetch each symbol + FX (+ each venue book) once; print/post HTTP status, bar counts and lag. No trading."""
+def probe(cfg: dict, source, notifier, clock=time.time, venue=None, news=None) -> int:
+    """Fetch each symbol + FX (+ each venue book, + the news feed) once; print/post HTTP status, bar counts and lag.
+
+    No trading.
+    """
     now = clock()
     lines = [f"**Probe {fmt_et(now, '%Y-%m-%d %H:%M')} ET** (source {source.name})"]
     for symbol, inst in cfg["instruments"].items():
@@ -91,6 +95,14 @@ def probe(cfg: dict, source, notifier, clock=time.time, venue=None) -> int:
                              f"(spread {spread:.1f} bp)")
             except Exception as exc:  # noqa: BLE001
                 lines.append(f"{venue.label} {symbol}: FAILED ({exc}) last HTTP {venue.last_status}")
+    if news is not None:
+        try:
+            rows = news.week()
+            events = parse_feed(rows, week_start(et_date(now)), cfg["news"])
+            lines.append(f"News feed: HTTP {news.last_status}, {len(rows)} events this week, {len(events)} "
+                         f"{cfg['news']['country']} {'/'.join(cfg['news']['impacts'])}")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"News feed: FAILED ({exc}) last HTTP {news.last_status}")
     text = "\n".join(lines)
     print(text)
     notifier.log(text)
@@ -110,10 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     source = get_source(cfg["data"]["source"], cfg)
     notifier = notify.Notifier.from_env(cfg["notify"])
     venue = get_venue(resolve_accounts(cfg), cfg["data"])
+    news = get_news_feed(resolve_accounts(cfg), cfg)
     if args.mode == "probe":
-        return probe(cfg, source, notifier, venue=venue)
+        return probe(cfg, source, notifier, venue=venue, news=news)
     store = Store(args.data_dir or cfg["storage"]["data_dir"])
-    engine = Engine(cfg, source, store, notifier, announce=args.mode == "session", mode=args.mode, venue=venue)
+    engine = Engine(cfg, source, store, notifier, announce=args.mode == "session", mode=args.mode, venue=venue,
+                    news=news)
     try:
         if args.mode == "once":
             engine.warm_up()

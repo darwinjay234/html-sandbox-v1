@@ -46,6 +46,14 @@ The engine only runs on **XNYS session days**.
 Each symbol is polled from window open - 5 min until close + max lag + 2 min. Event blackouts
 (`event_blackouts.yaml`) block BUYs only.
 
+**News windows (automatic):** accounts with `news_blackout: true` (Careful and Coins.ph; Active trades through
+news so the two gold accounts show the difference) open nothing from 15 min before to 30 min after each
+high-impact USD release (NFP, CPI, FOMC, ...), and an open position is closed at the first 5m decision inside
+that window (exit reason `NEWS`). The list comes from the ForexFactory weekly calendar, read once at session
+start and saved to the data branch; if the feed fails the engine uses this week's saved copy, and if that is
+missing too, the hand-kept `news_fallback.yaml` (FOMC / NFP / CPI only). The session-start message says which
+one was used.
+
 ### Bars and indicators
 
 | Item | Formula |
@@ -81,11 +89,13 @@ Indicators run continuously across sessions; only VWAP resets each day.
 
 **Flat -> BUY** when score >= 7 and every gate passes; otherwise HOLD with the failed gate names logged:
 `regime_on`, `core` (ema_trend and above_vwap), `in_entry_window`, `fresh` (decision not older than the max
-data lag), `not_blackout`, `no_pending`, `entries_today` (< 2), `cooldown_over` (15 min after an exit, 30 after
-a stop), `rsi_max` (RSI < 75), `atr_sane` (5..80 bps of price), `no_data_jump` (no 1m close-to-close move > 1%
-in the last 30 min), `fx_available`, `insufficient_cash` (cash must exceed the minimum fee).
+data lag), `not_blackout`, `not_news` (only for accounts with `news_blackout: true`), `no_pending`,
+`entries_today` (< 2), `cooldown_over` (15 min after an exit, 30 after a stop), `rsi_max` (RSI < 75),
+`atr_sane` (5..80 bps of price), `no_data_jump` (no 1m close-to-close move > 1% in the last 30 min),
+`fx_available`, `insufficient_cash` (cash must exceed the minimum fee).
 
-**Long -> SELL** when score <= 3 (`SIGNAL`) or the bar end reaches the flatten time (`EOD`); else HOLD.
+**Long -> SELL** when the bar end reaches the flatten time (`EOD`), inside a news window (`NEWS`, accounts with
+`news_blackout: true`) or when score <= 3 (`SIGNAL`); else HOLD.
 
 Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; else NEUTRAL.
 
@@ -130,6 +140,7 @@ Three paper ledgers trade the same bars. **Careful** is the original rule set ab
 | Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after | as Active |
 | Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) | as Active |
 | Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) | as Active |
+| News windows | on | off (trades through news) | on (the only rule that differs from Active) |
 | Risk floor | 10 bp of fill | 20 bp of fill | as Active |
 | Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 (same as Active's gold ledger) |
 | Prices | GC=F + spread/slippage | GC=F + spread/slippage | Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires |
@@ -222,6 +233,7 @@ logs/signals/YYYY-MM.csv              every decision, one row per account (BUY/S
 logs/trades.csv                       closed paper trades (account, side, gross and net PHP, R, MFE/MAE, exit reason;
                                       Coins.ph trades add venue_entry_php, venue_exit_php, venue_qty, venue_src)
 logs/quotes/XAUTPHP/YYYY-MM-DD.csv    Coins.ph book once a minute while gold is polled: ts, bid, ask, fx_rate (~12 KB/day)
+news/ff_YYYY-MM-DD.json               ForexFactory calendar of the week starting that Sunday, as fetched (news backup)
 logs/runs.csv                         one row per job: counts, fetch errors, max lag per symbol, status
 bars/1m/<SYM>/YYYY-MM-DD.csv          in-window 1m bars (GC=F stored as GC_F)
 reports/latest.md, reports/summary.csv  (summary has one row per account, scope and basis)
@@ -244,11 +256,12 @@ Files written by the single-account version are upgraded automatically: the old 
 | `strategy` | weights, buy_score, sell_score, bullish_score, rsi_zone, rsi_max_entry, fresh_lookback_bars, rvol_min, atr_bps_range, data_jump_pct, data_jump_window_min, max_entries_per_day, cooldown_min, cooldown_after_stop_min |
 | `risk` | atr_mult, min_risk_bps, take_profit_r (null disables), breakeven_r, trail_atr_mult |
 | `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min, min_fee_scenario_php (optional: the "what if PHP 25/side" in reports and alerts) |
-| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min. Optional `symbols` (default: all instruments) and `execution` (venue `coins_ph`, symbol, fallback_spread_bps; long only, exactly one symbol). Without `accounts` only Careful runs |
+| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min, news_blackout (true/false). Optional `symbols` (default: all instruments) and `execution` (venue `coins_ph`, symbol, fallback_spread_bps; long only, exactly one symbol). Without `accounts` only Careful runs |
 | `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
 | `notify` | digest_every_min, log_channel_prefix, max_chars |
 | `storage` | data_dir |
 | `dashboard` | levels (sessions, pivot_bars, cluster_atr, min_touches, min_separation_atr, per_side), channel (bars, min_bars, stdev_mult) |
+| `news` | feed_url (ForexFactory weekly JSON), country (USD), impacts ([High]), before_min (15), after_min (30), fallback_file (news_fallback.yaml) |
 
 The config is validated on load; a missing key or out-of-range value stops the job before it trades.
 
@@ -257,7 +270,7 @@ The config is validated on load; a missing key or out-of-range value stops the j
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Windows: .venv\Scripts\pip
 pytest -q                                                               # no network needed
-python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X, Coins.ph once; print status and lag
+python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X, Coins.ph, news feed once; print status and lag
 python run_session.py --mode once --data-dir _data                      # one warm-up + one decision pass
 python run_session.py --mode session --data-dir _data --max-runtime-min 60
 python -m signals.report --data-dir _data                               # rebuild reports/latest.md
@@ -393,7 +406,8 @@ served from.
    HTTP 200, bar counts, SPY and gold lag in Discord.
 7. [ ] Update cron-job.org: same URL/token, body `{"ref":"main","inputs":{"mode":"session"}}`, schedule
    minute 10, hours 12-20 UTC, Mon-Fri.
-8. [ ] Each month: fill `event_blackouts.yaml` with CPI / NFP / FOMC dates.
+8. [ ] `event_blackouts.yaml` is optional now (US news is automatic): use it only for one-off events; it
+   blocks entries for all accounts.
 9. [ ] Watch the first week: `logs/runs.csv`, lag columns, Discord alerts.
 10. [ ] Don't tune parameters until there are >= 30 trades per symbol; review `reports/latest.md`.
 11. [ ] Keep the repo public (free Actions minutes). Committing every 60 days isn't required for
@@ -408,3 +422,6 @@ served from.
 15. [ ] After merging the Coins.ph account: Actions -> Run workflow with mode=probe and look for
     "Coins.ph XAUTPHP: HTTP 200". If it says FAILED / 403 the account still runs, but every price is a model
     price. Once, compare the probe's bid/ask with the Coins.ph app's XAUT/PHP Spot screen.
+16. [ ] After merging the news windows: run the probe once and look for "News feed: HTTP 200".
+17. [ ] Each December: extend `news_fallback.yaml` with next year's FOMC / NFP / CPI dates (links at the top of
+    the file).

@@ -82,8 +82,11 @@ def day_windows(day: date, cfg: dict) -> dict[str, Window]:
     return windows
 
 
-def load_blackouts(path: str | Path) -> list[dict]:
-    """Parse the manual blackout list into [{name, start, end}] (epoch s); missing/malformed -> [] with a warning."""
+def load_blackouts(path: str | Path, before_min: float = 0, after_min: float = 0) -> list[dict]:
+    """Parse a blackout list into [{name, start, end}] (epoch s); missing/malformed -> [] with a warning.
+
+    before_min / after_min are the defaults for entries that do not set their own.
+    """
     target = Path(path)
     target = target if target.is_absolute() else PROJECT_ROOT / target
     try:
@@ -100,9 +103,10 @@ def load_blackouts(path: str | Path) -> list[dict]:
                                 "end": int((begin + timedelta(days=1)).timestamp())})
             else:
                 at = datetime.fromisoformat(str(entry["at_et"])).replace(tzinfo=ET)
-                windows.append({"name": name,
-                                "start": int((at - timedelta(minutes=float(entry.get("before_min", 0)))).timestamp()),
-                                "end": int((at + timedelta(minutes=float(entry.get("after_min", 0)))).timestamp())})
+                before = timedelta(minutes=float(entry.get("before_min", before_min)))
+                after = timedelta(minutes=float(entry.get("after_min", after_min)))
+                windows.append({"name": name, "start": int((at - before).timestamp()),
+                                "end": int((at + after).timestamp())})
         return windows
     except FileNotFoundError:
         LOGGER.warning("Event blackout file %s is missing; no blackouts applied.", target)

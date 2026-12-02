@@ -239,3 +239,31 @@ def test_one_sided_ungated_bias_ignores_regime(cfg, ctx):
     out = decide(seven, ctx, coins)
     assert out["scores"]["LONG"] == 7 and out["bias"] == "BULLISH"
     assert decide(seven, ctx, cfg["strategy"])["bias"] == "BEARISH"         # Careful: regime OFF is bearish
+
+
+# ----- news blackout (per-account switch) ---------------------------------------------------------------
+def test_news_blocks_entries_only_with_the_switch_on(cfg, ctx, active):
+    news_ctx = {**ctx, "news": "Non-Farm Employment Change"}
+    careful = {**cfg["strategy"], "news_blackout": True}
+    out = decide(passing_features(), news_ctx, careful)
+    assert out["action"] == "HOLD" and out["failed_gates"] == ["not_news"]
+    assert decide(passing_features(), ctx, careful)["action"] == "BUY"
+    assert decide(passing_features(), news_ctx, cfg["strategy"])["action"] == "BUY"      # switch off
+    assert decide(passing_features(), news_ctx, active)["action"] == "BUY"
+    parts = long_score(passing_features(), careful)[1]
+    gates = list(entry_gates(passing_features(), parts, ctx, careful))
+    assert gates.index("not_news") == gates.index("not_blackout") + 1
+
+
+def test_news_exits_long_and_short(cfg, ctx, active):
+    news = "FOMC statement"
+    careful = {**cfg["strategy"], "news_blackout": True}
+    out = decide(passing_features(), {**ctx, "in_position": True, "news": news}, careful)
+    assert (out["action"], out["reason"]) == ("SELL", "NEWS")
+    two_sided = {**active, "news_blackout": True}
+    out = decide(bearish_features(close=98.0), {**short_ctx(ctx), "news": news}, two_sided)
+    assert (out["action"], out["reason"]) == ("COVER", "NEWS")
+    eod = passing_features(bar_ts=et(DAY, "15:45"), decision_ts=et(DAY, "15:50"))
+    assert decide(eod, {**ctx, "in_position": True, "news": news}, careful)["reason"] == "EOD"   # EOD first
+    off = decide(bearish_features(close=98.0), {**short_ctx(ctx), "news": news}, active)
+    assert off["action"] == "HOLD"

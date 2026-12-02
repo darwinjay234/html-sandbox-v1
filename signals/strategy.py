@@ -168,6 +168,8 @@ def entry_gates(features: dict, parts: dict, ctx: dict, strat: dict, side: str =
     gates["in_entry_window"] = window.entry_start <= end <= window.entry_end
     gates["fresh"] = ctx["now"] - end <= ctx["max_data_lag_min"] * 60
     gates["not_blackout"] = ctx["blackout"] is None
+    if _extra(strat, "news_blackout"):
+        gates["not_news"] = ctx.get("news") is None
     gates["no_pending"] = not ctx["pending"]
     gates["entries_today"] = ctx["entries_today"] < strat["max_entries_per_day"]
     if _extra(strat, "max_losses_per_day") is not None:
@@ -184,11 +186,13 @@ def entry_gates(features: dict, parts: dict, ctx: dict, strat: dict, side: str =
 
 def decide(features: dict, ctx: dict, strat: dict) -> dict:
     """Action for one bar. ctx: in_position, position, pending, entries_today, losses_today, cooldown_until,
-    blackout, now, window, max_data_lag_min, cash_php, min_fee_php, fx.
+    blackout, news (name of the news window covering this bar, else None), now, window, max_data_lag_min, cash_php,
+    min_fee_php, fx.
 
-    In a position: exit at the flatten time (EOD), on a weak score for the held side (SIGNAL) or by the time
-    stop (TIME). Flat: each allowed side whose gates all pass and whose score reaches the threshold is a
-    candidate; the highest score wins (tie: first listed side). Otherwise HOLD with the best side's failures.
+    In a position: exit at the flatten time (EOD), inside a news window if the account has news_blackout on
+    (NEWS), on a weak score for the held side (SIGNAL) or by the time stop (TIME). Flat: each allowed side whose
+    gates all pass and whose score reaches the threshold is a candidate; the highest score wins (tie: first listed
+    side). Otherwise HOLD with the best side's failures.
     """
     sides = _extra(strat, "sides")
     scores = {side: side_score(features, strat, side) for side in SIDES}
@@ -208,6 +212,8 @@ def decide(features: dict, ctx: dict, strat: dict) -> dict:
         out.update(side=held, score=score, parts=parts)
         if end >= window.flatten_at:
             out.update(action=EXIT_ACTION[held], reason="EOD")
+        elif _extra(strat, "news_blackout") and ctx.get("news"):
+            out.update(action=EXIT_ACTION[held], reason="NEWS")
         elif score <= strat["sell_score"]:
             out.update(action=EXIT_ACTION[held], reason="SIGNAL")
         elif pos and time_stop_due(pos, features, strat):

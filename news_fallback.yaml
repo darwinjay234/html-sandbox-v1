@@ -1,0 +1,55 @@
+# Fallback list of high-impact US releases (US Eastern time), used only when the ForexFactory feed and this
+# week's saved copy both fail (config `news`). The before/after minutes come from config news.before_min /
+# news.after_min. Applies only to accounts with strategy.news_blackout: true.
+#
+# Sources (official schedules):
+#   - FOMC meetings (statement 14:00, press conference 14:30): https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+#   - Employment Situation / NFP (08:30): https://www.bls.gov/schedule/news_release/empsit.htm
+#   - CPI (08:30): https://www.bls.gov/schedule/news_release/cpi.htm
+#
+# Extend every December with the next year's dates.
+blackouts:
+  - {name: "Non-Farm Payrolls", at_et: "2026-12-04 08:30"}
+  - {name: "FOMC statement", at_et: "2026-12-09 14:00"}
+  - {name: "FOMC press conference", at_et: "2026-12-09 14:30"}
+  - {name: "CPI", at_et: "2026-12-10 08:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-01-08 08:30"}
+  - {name: "CPI", at_et: "2027-01-13 08:30"}
+  - {name: "FOMC statement", at_et: "2027-01-27 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-01-27 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-02-05 08:30"}
+  - {name: "CPI", at_et: "2027-02-11 08:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-03-05 08:30"}
+  - {name: "CPI", at_et: "2027-03-10 08:30"}
+  - {name: "FOMC statement", at_et: "2027-03-17 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-03-17 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-04-02 08:30"}
+  - {name: "CPI", at_et: "2027-04-13 08:30"}
+  - {name: "FOMC statement", at_et: "2027-04-28 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-04-28 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-05-07 08:30"}
+  - {name: "CPI", at_et: "2027-05-12 08:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-06-04 08:30"}
+  - {name: "FOMC statement", at_et: "2027-06-09 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-06-09 14:30"}
+  - {name: "CPI", at_et: "2027-06-10 08:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-07-02 08:30"}
+  - {name: "CPI", at_et: "2027-07-14 08:30"}
+  - {name: "FOMC statement", at_et: "2027-07-28 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-07-28 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-08-06 08:30"}
+  - {name: "CPI", at_et: "2027-08-11 08:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-09-03 08:30"}
+  - {name: "CPI", at_et: "2027-09-14 08:30"}
+  - {name: "FOMC statement", at_et: "2027-09-15 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-09-15 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-10-08 08:30"}
+  - {name: "CPI", at_et: "2027-10-14 08:30"}
+  - {name: "FOMC statement", at_et: "2027-10-27 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-10-27 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-11-05 08:30"}
+  - {name: "CPI", at_et: "2027-11-10 08:30"}
+  - {name: "FOMC statement", at_et: "2027-11-17 14:00"}
+  - {name: "FOMC press conference", at_et: "2027-11-17 14:30"}
+  - {name: "Non-Farm Payrolls", at_et: "2027-12-03 08:30"}
+  - {name: "CPI", at_et: "2027-12-10 08:30"}

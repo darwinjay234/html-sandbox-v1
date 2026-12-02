@@ -216,6 +216,8 @@ def format_session_start(info: dict) -> str:
         for label, acc in row["accounts"].items():
             lines.append(f"  {label}: equity {_money(acc['equity'])} | {acc['position']}")
     lines.append(f"Blackouts today: {info['blackouts'] or 'none'}")
+    if info.get("news_source"):
+        lines.append(f"News today ({info['news_source']}): {info['news']} | rule on: {info['news_accounts']}")
     return "\n".join(lines)
 
 
