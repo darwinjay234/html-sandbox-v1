@@ -152,34 +152,34 @@ No closed trades yet.
 | mean fees per trade (PHP) | n/a |
 | quotes logged | 332 |
 | median spread (bp) | 19.996 |
-| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -98.110 |
+| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -98.196 |
 
 ## Careful: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 126 | 0.820 | 0.425 | -2.318 |
-| 4-6 | 128 | 3.570 | 4.235 | 5.574 |
-| 7-10 | 165 | -3.808 | -6.227 | -3.255 |
-| S>=7 but gate failed | 165 | -3.808 | -6.227 | -3.255 |
+| 0-3 | 126 | 0.817 | 0.422 | -2.318 |
+| 4-6 | 128 | 3.573 | 4.240 | 5.574 |
+| 7-10 | 165 | -3.811 | -6.229 | -3.250 |
+| S>=7 but gate failed | 165 | -3.811 | -6.229 | -3.250 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 124 | -0.835 | -1.183 | 2.841 |
-| 7-10 | 155 | -0.949 | -2.444 | 1.574 |
-| S>=6 but gate failed | 203 | -1.195 | -2.729 | 2.391 |
+| 4-6 | 124 | -0.833 | -1.182 | 2.836 |
+| 7-10 | 155 | -0.949 | -2.440 | 1.583 |
+| S>=6 but gate failed | 203 | -1.200 | -2.728 | 2.391 |
 
 ## Coins.ph: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 29 | 2.616 | 5.700 | 5.300 |
-| 4-6 | 18 | -5.032 | -7.026 | -9.023 |
-| 7-10 | 15 | 2.104 | -15.000 | -28.242 |
-| S>=6 but gate failed | 19 | 1.549 | -15.448 | -28.103 |
+| 0-3 | 29 | 2.607 | 5.690 | 5.300 |
+| 4-6 | 18 | -5.014 | -6.991 | -9.023 |
+| 7-10 | 15 | 2.064 | -15.025 | -28.174 |
+| S>=6 but gate failed | 19 | 1.488 | -15.467 | -28.103 |
 
 ## Benchmark: window buy-and-hold vs each account
 

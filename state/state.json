@@ -60,13 +60,13 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1796235900,
-      "last_ts": 1796236740
+      "last_ts": 1796244780
     },
     "SPY": {
       "last_decision": 1796244600,
       "last_ts": 1796245080
     }
   },
-  "fx_rate": 63.88600158691406,
+  "fx_rate": 63.875999450683594,
   "version": 2
 }
