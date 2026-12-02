@@ -114,6 +114,27 @@ accounts:
       time_stop_min: 60                # exit after 60 min if not in profit and not at breakeven
     risk: {min_risk_bps: 20}
     paper: {min_fee_php: 0}
+  coins:
+    label: Coins.ph
+    id_tag: C                          # trade ids GC=F-20261202-C1
+    symbols: [GC=F]                    # Coins.ph lists gold (XAUT) but no SPY
+    execution:                         # P/L from Coins.ph's public XAUT/PHP order book (no API key)
+      venue: coins_ph
+      symbol: XAUTPHP                  # Tether Gold in PHP, 1 XAUT = 1 troy oz
+      fallback_spread_bps: 20          # "model" fills only (no live quote); measured ~20 bp 2026-12-02
+    strategy:                          # Active's rules, long only (spot: no shorting, no leverage); keep in sync
+      sides: [LONG]
+      regime_gate: false
+      range_break_gate: true
+      entry_score_schedule: [[0, 7], [120, 6]]
+      max_entries_per_day: 2
+      max_losses_per_day: 1
+      time_stop_min: 60
+    risk: {min_risk_bps: 20}
+    paper:
+      starting_equity_php_per_symbol: 500    # same as Active's gold ledger so PHP numbers compare directly
+      fee_rate: 0.0015                 # Coins.ph spot taker fee, tier 0 (market orders), per side
+      min_fee_php: 0
 
 schedule:
   timezone: America/New_York

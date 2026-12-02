@@ -1,4 +1,5 @@
-"""Data directory layout: state/state.json, logs/*.csv, bars/1m/<SYM>/<date>.csv, reports/, dashboard/.
+"""Data directory layout: state/state.json, logs/*.csv, logs/quotes/<VENUE_SYM>/<date>.csv, bars/1m/<SYM>/<date>.csv,
+reports/, dashboard/.
 
 state.json (version 2): {"version": 2, "fx_rate", "cursors": {SYM: {last_ts, last_decision}},
 "accounts": {name: {SYM: ledger}}}; the bar cursors are shared, each account has its own ledger per symbol.
@@ -28,6 +29,7 @@ SIGNAL_COLUMNS = ["decision_ts", "bar_ts", "symbol", "data_lag_s", "close", "reg
 TS_COLUMNS = ["entry_decision_ts", "entry_ts", "exit_ts"]
 RUN_COLUMNS = ["started_utc", "ended_utc", "mode", "fx_rate", "decisions", "buys", "sells", "fetch_errors",
                "max_lag_s", "status"]
+QUOTE_COLUMNS = ["ts", "bid", "ask", "fx_rate"]
 # Values for columns added later, used for rows written before they existed.
 LEGACY_DEFAULTS = {"account": "careful", "side": "LONG"}
 CURSOR_KEYS = ("last_ts", "last_decision")
@@ -53,10 +55,12 @@ def new_symbol_state(cash_php: float) -> dict:
             "losses_today": 0, "cooldown_until": None, "trade_seq": 0}
 
 
-def migrate_state(raw: dict, symbols: list[str], starting_cash: dict[str, float]) -> dict:
+def migrate_state(raw: dict, symbols: list[str], starting_cash: dict[str, float],
+                  symbols_of: dict[str, list[str]] | None = None) -> dict:
     """Upgrade a v1 state (one ledger per symbol, cursors inside) to v2 and add missing symbols/accounts.
 
     Pure and idempotent: the v1 ledgers become the "careful" account, their cursors move to "cursors".
+    symbols_of = {account: its symbols} (default: every account trades all symbols).
     """
     state = copy.deepcopy(raw or {})
     old = state.pop("symbols", None)
@@ -70,8 +74,11 @@ def migrate_state(raw: dict, symbols: list[str], starting_cash: dict[str, float]
     for symbol in symbols:
         cursors.setdefault(symbol, dict.fromkeys(CURSOR_KEYS))
     for name, cash in starting_cash.items():
+        own = (symbols_of or {}).get(name, symbols)
+        if not own:
+            continue  # an account without symbols (inactive in this config) gets no ledgers
         ledgers = accounts.setdefault(name, {})
-        for symbol in symbols:
+        for symbol in own:
             ledgers.setdefault(symbol, new_symbol_state(cash)).setdefault("losses_today", 0)
     return state
 
@@ -116,10 +123,11 @@ class Store:
     def state_path(self) -> Path:
         return self.root / "state" / "state.json"
 
-    def load_state(self, symbols: list[str], starting_cash: dict[str, float]) -> dict:
+    def load_state(self, symbols: list[str], starting_cash: dict[str, float],
+                   symbols_of: dict[str, list[str]] | None = None) -> dict:
         """state.json in the v2 layout; starting_cash = {account: PHP per symbol} for new ledgers."""
         raw = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {}
-        return migrate_state(raw, symbols, starting_cash)
+        return migrate_state(raw, symbols, starting_cash, symbols_of)
 
     def save_state(self, state: dict) -> None:
         _write_text(self.state_path, json.dumps(state, indent=2, sort_keys=True))
@@ -152,6 +160,22 @@ class Store:
 
     def append_run(self, row: dict) -> None:
         self._append(self.root / "logs" / "runs.csv", RUN_COLUMNS, row)
+
+    def quotes_path(self, symbol: str, day: str) -> Path:
+        return self.root / "logs" / "quotes" / safe_symbol(symbol) / f"{day}.csv"
+
+    def append_quote(self, symbol: str, day: str, row: dict) -> None:
+        """One venue quote (ts, bid, ask, fx_rate) into logs/quotes/<SYM>/<day>.csv."""
+        self._append(self.quotes_path(symbol, day), QUOTE_COLUMNS, row)
+
+    def quote_days(self, symbol: str) -> list[str]:
+        return sorted(path.stem for path in self.quotes_path(symbol, "x").parent.glob("*.csv"))
+
+    def load_quotes(self, symbol: str, day: str | None = None) -> pd.DataFrame:
+        """One day's venue quotes, or all days; an empty frame if there are none."""
+        days = [day] if day is not None else self.quote_days(symbol)
+        frames = [pd.read_csv(path) for path in (self.quotes_path(symbol, d) for d in days) if path.exists()]
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=QUOTE_COLUMNS)
 
     def bars_path(self, symbol: str, day: str) -> Path:
         return self.root / "bars" / "1m" / safe_symbol(symbol) / f"{day}.csv"

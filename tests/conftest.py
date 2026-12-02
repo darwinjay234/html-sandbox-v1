@@ -97,3 +97,25 @@ class FakeSource:
             return pd.DataFrame({"ts": [int(self.clock()) - 86400], "open": [self.fx], "high": [self.fx],
                                  "low": [self.fx], "close": [self.fx], "volume": [0.0]})
         return self.daily[symbol]
+
+
+class FakeVenue:
+    """Coins.ph stand-in: book = last GC=F fixture close at/before the clock x fx x (1 + basis), +- half spread."""
+
+    name, label = "coins_ph", "Coins.ph"
+
+    def __init__(self, bars: pd.DataFrame, clock: FakeClock, fx: float = 58.0, basis: float = -0.009,
+                 spread_bps: float = 20.0) -> None:
+        self.bars, self.clock, self.fx, self.basis, self.spread_bps = bars, clock, fx, basis, spread_bps
+        self.fail = False
+        self.calls = 0
+        self.last_status = 200
+
+    def book(self, symbol: str) -> tuple[float, float]:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("simulated Coins.ph outage")
+        close = float(self.bars.loc[self.bars["ts"] <= self.clock(), "close"].iloc[-1])
+        mid = close * self.fx * (1 + self.basis)
+        half = mid * self.spread_bps / 2e4
+        return mid - half, mid + half

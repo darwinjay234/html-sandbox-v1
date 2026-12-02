@@ -13,7 +13,8 @@ from tests.conftest import et, fixture_bars
 from tests.test_report import active_trades, known_trades
 
 DAY = "2026-11-25"
-STARTS = {"careful": 500.0, "active": 500.0}
+STARTS = {"careful": 500.0, "active": 500.0, "coins": 500.0}
+SYMBOLS_OF = {"careful": ["SPY", "GC=F"], "active": ["SPY", "GC=F"], "coins": ["GC=F"]}
 
 
 def strict(path):
@@ -187,7 +188,7 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
     spy = manifest["symbols"]["SPY"]
     assert spy["dir"] == "SPY" and spy["dates"] == sorted(spy["dates"]) and len(spy["dates"]) == 7
     assert manifest["symbols"]["GC=F"]["dir"] == "GC_F" and manifest["symbols"]["GC=F"]["dates"] == []
-    expected = summary_frame(prepare_trades(store.load_trades(), 25.0), list(cfg["instruments"]), STARTS)
+    expected = summary_frame(prepare_trades(store.load_trades(), 25.0), list(cfg["instruments"]), STARTS, SYMBOLS_OF)
     assert [row["n"] for row in manifest["stats"]] == expected["n"].tolist()
     assert [row["account"] for row in manifest["stats"]] == expected["account"].tolist()
     exits = [t["exit_ts"] for t in manifest["recent_trades"]]
@@ -195,9 +196,16 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
     assert manifest["generated_ts"] == now and manifest["labels"]["buy_score"] == cfg["strategy"]["buy_score"]
     assert manifest["schema"] == 2 and manifest["min_fee_scenario_php"] == 25
     assert [(a["name"], a["label"], a["tag"], a["sides"]) for a in manifest["accounts"]] == \
-        [("careful", "Careful", "", ["LONG"]), ("active", "Active", "A", ["LONG", "SHORT"])]
+        [("careful", "Careful", "", ["LONG"]), ("active", "Active", "A", ["LONG", "SHORT"]),
+         ("coins", "Coins.ph", "C", ["LONG"])]
     assert manifest["accounts"][1]["entry_scores"] == [7, 6] and manifest["accounts"][1]["max_losses_per_day"] == 1
-    assert set(spy["status"]) == {"careful", "active"}
+    assert set(spy["status"]) == {"careful", "active"} and "venue" not in spy
+    assert set(manifest["symbols"]["GC=F"]["status"]) == {"careful", "active", "coins"}
+    assert manifest["symbols"]["GC=F"]["venue"] is None                  # no quotes logged yet
+    coins = manifest["accounts"][2]
+    assert coins["symbols"] == ["GC=F"] and coins["fee_rate"] == 0.0015 and coins["start_php"] == 500
+    assert coins["venue"] == {"venue": "coins_ph", "name": "Coins.ph", "symbol": "XAUTPHP"}
+    assert manifest["accounts"][0]["venue"] is None
     assert {t["account"] for t in manifest["recent_trades"]} == {"careful", "active"}
 
     bundle = strict(folder / "2026-11-25.json")
@@ -235,3 +243,18 @@ def test_cli_rebuild(tmp_path):
     archived_store(tmp_path)
     assert dashboard.main(["--data-dir", str(tmp_path), "--rebuild"]) == 0
     assert (tmp_path / "dashboard" / "manifest.json").exists()
+
+
+def test_manifest_venue_block_from_quotes(tmp_path, cfg):
+    store = Store(tmp_path)
+    t = et(DAY, "10:00")
+    store.archive_bars("GC=F", DAY, pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
+                                                 "low": 2000.0, "close": 2005.0, "volume": 1.0}))
+    for ts, usd in ((t + 3, 2000.0 * 0.99), (t + 63, 2010.0 * 0.995)):
+        mid = usd * 58.0
+        store.append_quote("XAUTPHP", DAY, {"ts": ts, "bid": mid - 100, "ask": mid + 100, "fx_rate": 58.0})
+    venue = dashboard.build_manifest(store, cfg, t + 120)["symbols"]["GC=F"]["venue"]
+    assert venue["ts"] == t + 63 and venue["fx_rate"] == 58.0
+    assert venue["bid"] == pytest.approx(2010.0 * 0.995 * 58 - 100) and venue["usd"] == pytest.approx(2010.0 * 0.995)
+    assert venue["spread_bps"] == pytest.approx(200 / (2010.0 * 0.995 * 58) * 1e4)
+    assert venue["basis_bps"] == pytest.approx(-75.0)                      # median of -100 and -50 bp

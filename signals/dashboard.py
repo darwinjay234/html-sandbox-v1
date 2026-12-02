@@ -27,6 +27,7 @@ from signals.report import prepare_trades, summary_frame
 from signals.sessions import ET, et_date
 from signals.store import TS_COLUMNS, Store, from_iso, iso, safe_symbol
 from signals.strategy import lowest_entry_score
+from signals.venue import basis_frame
 
 LOGGER = logging.getLogger(__name__)
 SCHEMA = 2
@@ -38,7 +39,7 @@ DAY_BLOCKS = {"in_entry_window", "entries_today", "losses_today", "insufficient_
 LAST_SIGNAL_FIELDS = ["decision_ts", "close", "regime_on", "sma200", "pct_vs_sma", "side", "score", "score_long",
                       "score_short", "threshold", "bias", "action", "failed_gates", "data_lag_s"]
 POSITION_FIELDS = ["trade_id", "side", "entry_ts", "entry_fill", "qty", "notional_php", "stop", "stop0", "tp",
-                   "breakeven", "fx_rate"]
+                   "breakeven", "fx_rate", "venue"]
 
 
 def clean(value):
@@ -246,23 +247,41 @@ def _accounts_info(accounts: dict) -> list[dict]:
     for name, acc in accounts.items():
         strat = acc["strategy"]
         schedule = strat["entry_score_schedule"]
+        execution = acc["execution"]
+        venue = {"venue": execution["venue"], "name": "Coins.ph", "symbol": execution["symbol"]} if execution else None
         out.append({"name": name, "label": acc["label"], "tag": acc["id_tag"], "sides": strat["sides"],
                     "regime_gate": strat["regime_gate"],
                     "entry_scores": [score for _, score in schedule] if schedule else [strat["buy_score"]],
                     "max_entries_per_day": strat["max_entries_per_day"],
-                    "max_losses_per_day": strat["max_losses_per_day"], "min_fee_php": acc["paper"]["min_fee_php"]})
+                    "max_losses_per_day": strat["max_losses_per_day"], "min_fee_php": acc["paper"]["min_fee_php"],
+                    "symbols": acc["symbols"], "fee_rate": acc["paper"]["fee_rate"],
+                    "start_php": acc["paper"]["starting_equity_php_per_symbol"], "venue": venue})
     return out
+
+
+def _venue_info(store: Store, venue_symbol: str, symbol: str) -> dict | None:
+    """Last venue quote of the newest quote day, with that day's median basis vs the symbol's bars."""
+    days = store.quote_days(venue_symbol)
+    if not days:
+        return None
+    quotes = basis_frame(store.load_quotes(venue_symbol, days[-1]), store.load_day_bars(symbol, days[-1]))
+    if quotes.empty:
+        return None
+    last = quotes.iloc[-1]
+    return {"ts": int(last["ts"]), **{key: float(last[key]) for key in ("bid", "ask", "spread_bps", "usd", "fx_rate")},
+            "basis_bps": float(quotes["basis_bps"].median())}
 
 
 def build_manifest(store: Store, cfg: dict, now: float) -> dict:
     symbols = list(cfg["instruments"])
     accounts = resolve_accounts(cfg)
     starts = {name: float(acc["paper"]["starting_equity_php_per_symbol"]) for name, acc in accounts.items()}
+    symbols_of = {name: acc["symbols"] for name, acc in accounts.items()}
     min_fee = float(cfg["paper"].get("min_fee_scenario_php", 0))
-    state = store.load_state(symbols, starts)
+    state = store.load_state(symbols, starts, symbols_of)
     signals = store.load_signals(months=_signal_months(store)[-2:])  # enough for each symbol's last decision
     trades = store.load_trades()
-    stats = summary_frame(prepare_trades(trades, min_fee), symbols, starts)
+    stats = summary_frame(prepare_trades(trades, min_fee), symbols, starts, symbols_of)
     recent = trade_rows(trades)
     recent = sorted(recent, key=lambda t: t["exit_ts"], reverse=True)[:RECENT_TRADES]
     out_symbols = {}
@@ -271,12 +290,19 @@ def build_manifest(store: Store, cfg: dict, now: float) -> dict:
         bars = store.load_day_bars(symbol, dates[-1]) if dates else pd.DataFrame()
         last_close = float(bars["close"].iloc[-1]) if not bars.empty else None
         status = {}
-        for name in accounts:
+        for name in [name for name, acc in accounts.items() if symbol in acc["symbols"]]:
             own = signals.loc[(signals["symbol"] == symbol) & (signals["account"] == name)]
             status[name] = _status(state["accounts"][name][symbol], last_close, own)
         out_symbols[symbol] = {"dir": safe_symbol(symbol), "dates": dates,
                                "lag_note": cfg["instruments"][symbol].get("lag_note", ""), "last_close": last_close,
                                "asof_ts": int(bars["ts"].iloc[-1]) if not bars.empty else None, "status": status}
+        for acc in accounts.values():
+            if acc["execution"] and symbol in acc["symbols"]:
+                try:
+                    out_symbols[symbol]["venue"] = _venue_info(store, acc["execution"]["symbol"], symbol)
+                except Exception as exc:  # noqa: BLE001 - a bad quote file must not break the manifest
+                    LOGGER.warning("Venue info failed: %s", exc)
+                    out_symbols[symbol]["venue"] = None
     ind = cfg["indicators"]
     return {"schema": SCHEMA, "generated_utc": iso(now), "generated_ts": int(now),
             "checkpoint_every_min": cfg["schedule"]["checkpoint_every_min"],

@@ -2,8 +2,9 @@
 
 A pure-Python, rule-based (no LLM) **paper-trading** signal engine for **SPY** (S&P 500 ETF) and **GC=F**
 (COMEX gold futures). It fetches closed 1-minute bars from Yahoo Finance every 60 seconds, makes a decision on
-every closed 5-minute bar, simulates paper trades in PHP ledgers for two accounts side by side (**Careful**:
-long only, and **Active**: long and short, see [Accounts](#accounts)), and posts alerts to Discord.
+every closed 5-minute bar, simulates paper trades in PHP ledgers for three accounts side by side (**Careful**:
+long only, **Active**: long and short, and **Coins.ph**: Active's rules on gold, long only, priced from the
+Coins.ph XAUT/PHP order book; see [Accounts](#accounts)), and posts alerts to Discord.
 
 > **Paper only, not financial advice.** No orders are ever sent anywhere. The numbers are a research log for
 > checking whether a simple rule set has any edge after realistic small-account costs.
@@ -115,31 +116,61 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
 
 ### Accounts
 
-Two paper ledgers trade the same bars. **Careful** is the original rule set above (the top-level `strategy`,
-`risk` and `paper` sections). **Active** (`accounts.active` in `config.yaml`) only lists what it changes:
+Three paper ledgers trade the same bars. **Careful** is the original rule set above (the top-level `strategy`,
+`risk` and `paper` sections). **Active** and **Coins.ph** (`accounts.active` / `accounts.coins` in
+`config.yaml`) only list what they change:
 
-| | Careful | Active |
-|---|---|---|
-| Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) |
-| Daily regime gate | required (regime ON) | shown as info only |
-| Opening range | not used | LONG needs close > high of the first 30 min, SHORT close < low (no entries until 10:00 ET for SPY) |
-| Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after |
-| Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) |
-| Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) |
-| Risk floor | 10 bp of fill | 20 bp of fill |
-| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) |
-| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` |
+| | Careful | Active | Coins.ph |
+|---|---|---|---|
+| Symbols | SPY, GC=F | SPY, GC=F | GC=F only (Coins.ph has gold as XAUT, no SPY) |
+| Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) | LONG only (spot: no shorting) |
+| Rules | as above | the rows below | as Active |
+| Daily regime gate | required (regime ON) | shown as info only | as Active |
+| Opening range | not used | LONG needs close > high of the first 30 min, SHORT close < low (no entries until 10:00 ET for SPY) | as Active |
+| Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after | as Active |
+| Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) | as Active |
+| Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) | as Active |
+| Risk floor | 10 bp of fill | 20 bp of fill | as Active |
+| Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 (same as Active's gold ledger) |
+| Prices | GC=F + spread/slippage | GC=F + spread/slippage | Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires |
+| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) | 0.15% per side (Coins.ph spot taker, tier 0) |
+| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` | `GC=F-20261125-C1` |
+| Alert tag | `[CAREFUL]` | `[ACTIVE]` | `[COINS.PH]` |
 
 A SHORT is the long math with the sign flipped: it sells at the next open (fill below the raw price), the stop
 is above the fill, the target below, breakeven once the lowest low reaches fill - 1R, then the stop trails at
 lowest low + 2 x ATR and never moves up. Exits are `COVER` (EOD, SIGNAL when the short score is <= 3, TIME,
 or STOP / TRAIL / TP on the 1m bars). The ledger reserves 100% of the cash as the short's notional and gets
 notional + P/L back at the exit (no leverage, no borrow fees). Alerts and digests are tagged `[CAREFUL]` /
-`[ACTIVE]`; the bias of the two-sided account is BULLISH or BEARISH for whichever side scores >= 6 and higher.
+`[ACTIVE]` / `[COINS.PH]`; the bias of the two-sided account is BULLISH or BEARISH for whichever side scores >= 6 and higher.
 
 **How to read the comparison** (first table of `reports/latest.md` and the dashboard's Performance panel):
 compare *Careful net* with *Active net with min fee* for the same costs, and *Active net* to see what a broker
 without a minimum fee would give. Gross R (fee-free) tells you whether the signals have an edge at all.
+*Coins.ph net* is what the gold trades would really have paid on Coins.ph.
+
+#### Coins.ph account (what Coins.ph would really pay)
+
+- **What it models:** someone who acts on each gold alert straight away on Coins.ph. Decisions, stops and
+  targets come from the Yahoo GC=F bars exactly like Active (long only); only the money differs. The engine reads
+  Coins.ph's public XAUT/PHP book ticker once a minute (no API key) and prices each fill from the latest quote:
+  buy at the ask, sell at the bid. Because GC=F is ~10 min delayed, the Coins.ph price is the one ~10 min after
+  the signal bar, which is when a person would see the alert. Stops and targets are detected on the GC=F bars
+  and sold at the Coins.ph bid when the exit alert goes out.
+- **Ledger:** spend = cash / 1.0015; XAUT bought = spend / ask; gross = XAUT x (bid at exit - ask at entry);
+  fees = 0.15% of each leg's PHP value; cash back = XAUT x bid - exit fee; R = gross / (PHP at risk), PHP at
+  risk = spend x (stop distance / GC=F entry). No FX conversion: the P/L is in PHP from PHP prices.
+- **Model legs:** without a fresh quote (Coins.ph down or blocked, or bars replayed after a restart) a leg is
+  priced from a model: the reference Coins.ph mid moved by the GC=F change since then, +- half of
+  `fallback_spread_bps` (20 bp). An entry without a quote uses GC=F x USD/PHP as the reference; an exit uses its
+  own entry; a model entry always closes on a model exit. `venue_src` in `trades.csv` says which:
+  `live/live`, `live/model` or `model/model`.
+- **Why the Coins.ph price is not the chart price:** XAUT/PHP ÷ USD/PHP tracks spot gold (within 0.03% of
+  Yahoo XAUT-USD on 2026-12-02); GC=F is a futures contract that trades 0.5-1% above spot, and `PHP=X` is a
+  daily close. The gap is shown on the dashboard and in the report; it is not a cost.
+- **Costs:** spread ~20 bp + 2 x 0.15% fee is about **0.5% per round trip, ≈ 1.7R** at the usual ~30 bp risk.
+  With 2R targets that needs roughly a **90% win rate** to break even. Don't go live unless *Coins.ph net* is
+  positive after at least 30 trades.
 
 **Honest expectations:** both accounts together are expected to trade about **2 times a day** across both
 symbols, often less. Don't read anything into fewer than **30 trades** per account, and don't tune before about
@@ -188,7 +219,9 @@ state/state.json                      version 2: fx_rate, cursors.<SYM> (last_ts
                                       entries_today, losses_today, cooldown, trade_seq)
 logs/signals/YYYY-MM.csv              every decision, one row per account (BUY/SELL/SHORT/COVER/HOLD, side,
                                       LONG and SHORT scores, threshold) with all features and failed gates
-logs/trades.csv                       closed paper trades (account, side, gross and net PHP, R, MFE/MAE, exit reason)
+logs/trades.csv                       closed paper trades (account, side, gross and net PHP, R, MFE/MAE, exit reason;
+                                      Coins.ph trades add venue_entry_php, venue_exit_php, venue_qty, venue_src)
+logs/quotes/XAUTPHP/YYYY-MM-DD.csv    Coins.ph book once a minute while gold is polled: ts, bid, ask, fx_rate (~12 KB/day)
 logs/runs.csv                         one row per job: counts, fetch errors, max lag per symbol, status
 bars/1m/<SYM>/YYYY-MM-DD.csv          in-window 1m bars (GC=F stored as GC_F)
 reports/latest.md, reports/summary.csv  (summary has one row per account, scope and basis)
@@ -211,7 +244,7 @@ Files written by the single-account version are upgraded automatically: the old 
 | `strategy` | weights, buy_score, sell_score, bullish_score, rsi_zone, rsi_max_entry, fresh_lookback_bars, rvol_min, atr_bps_range, data_jump_pct, data_jump_window_min, max_entries_per_day, cooldown_min, cooldown_after_stop_min |
 | `risk` | atr_mult, min_risk_bps, take_profit_r (null disables), breakeven_r, trail_atr_mult |
 | `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min, min_fee_scenario_php (optional: the "what if PHP 25/side" in reports and alerts) |
-| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min. Without `accounts` only Careful runs |
+| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min. Optional `symbols` (default: all instruments) and `execution` (venue `coins_ph`, symbol, fallback_spread_bps; long only, exactly one symbol). Without `accounts` only Careful runs |
 | `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
 | `notify` | digest_every_min, log_channel_prefix, max_chars |
 | `storage` | data_dir |
@@ -224,7 +257,7 @@ The config is validated on load; a missing key or out-of-range value stops the j
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Windows: .venv\Scripts\pip
 pytest -q                                                               # no network needed
-python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X once; print status and lag
+python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X, Coins.ph once; print status and lag
 python run_session.py --mode once --data-dir _data                      # one warm-up + one decision pass
 python run_session.py --mode session --data-dir _data --max-runtime-min 60
 python -m signals.report --data-dir _data                               # rebuild reports/latest.md
@@ -242,9 +275,11 @@ summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted
 
 `reports/latest.md` is rebuilt at the end of every session:
 
-- **Careful vs Active**: the accounts side by side (net, and Active with the PHP 25/side fee), plus trades per
-  symbol-day; then Active by side, by entry threshold and by regime alignment (a LONG with the regime ON or a
-  SHORT with it OFF).
+- **Careful vs Active vs Coins.ph**: the three accounts side by side (net, and Active with the PHP 25/side fee),
+  plus trades per symbol-day; then Active by side, by entry threshold and by regime alignment (a LONG with the
+  regime ON or a SHORT with it OFF).
+- **Coins.ph: execution (XAUTPHP)**: trades, live / model legs, fee per side, mean fees per trade, quotes logged,
+  median spread and the median gap between Coins.ph ÷ USD/PHP and GC=F (bp).
 - **Per account, gross vs net (vs net with min fee)**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
   (flagged "insufficient sample" below 30 trades, "not significant" if the interval contains 0), profit
   factor, max drawdown (PHP and cumulative R), % positive days, Sharpe (only with >= 20 trading days).
@@ -279,13 +314,13 @@ tab or press **Refresh**. If you were on the newest day it follows the next one 
 | Control | Default | What it does |
 |---|---|---|
 | Symbol / Day | SPY / newest day | which archived day to chart |
-| Account Both / Careful / Active | Both | which account's status cards, trades, signals and markers to show (the comparison table always shows both) |
+| Account All / Careful / Active / Coins.ph | All | which account's status cards, trades, signals and markers to show (the comparison table always shows all). Coins.ph cards add the last Coins.ph bid/ask and its gap to the GC=F chart; Recent trades has a Coins.ph PHP column (entry -> exit, "(model)" unless both legs were live) |
 | Bars 1m / 5m | 5m | 5m bars are built from the 1m bars like the engine (epoch-aligned buckets) |
 | Style Candles / Baseline | Candles | Baseline colors the close above/below the day's first open (dotted "Open" line) |
 | Time ET / PH | ET | axis and table times in New York or Manila time |
 | Theme | your system setting | dark / light |
 | Support/Resistance | on | yellow price lines, labelled R/S + number of touches (thicker at 3+) |
-| Trades | on | entry / exit markers: LONG `BUY` arrow up below the bar, SHORT `SHORT` arrow down above it, exits the other way with reason and R; Active's markers start with `A`. Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
+| Trades | on | entry / exit markers: LONG `BUY` arrow up below the bar, SHORT `SHORT` arrow down above it, exits the other way with reason and R; Active's markers start with `A`, Coins.ph's with `C` (on the GC=F scale). Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
 | VWAP | on | the engine's session VWAP |
 | Trend channel | off | regression channel over the day's last 5m bars; the legend shows its direction and r² |
 | EMA 9/21 | off | the engine's EMA fast/slow |
@@ -370,3 +405,6 @@ served from.
     upgrades the CSV headers, and rebuilds every dashboard day bundle because the manifest schema changed
     (`python -m signals.dashboard --data-dir _data --rebuild` is not required). Judge Active only after
     ~30 trades.
+15. [ ] After merging the Coins.ph account: Actions -> Run workflow with mode=probe and look for
+    "Coins.ph XAUTPHP: HTTP 200". If it says FAILED / 403 the account still runs, but every price is a model
+    price. Once, compare the probe's bid/ask with the Coins.ph app's XAUT/PHP Spot screen.

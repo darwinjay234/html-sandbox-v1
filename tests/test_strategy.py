@@ -231,3 +231,11 @@ def test_compute_features_down_trigger_and_opening_range(cfg):
     downs = [compute_features(bars, et(DAY, "09:30") + 300 * i, window, inst, cfg, regime)["fresh_trigger_down"]
              for i in range(2, 30)]
     assert any(downs) and not all(downs)
+
+
+def test_one_sided_ungated_bias_ignores_regime(cfg, ctx):
+    coins = resolve_accounts(cfg)["coins"]["strategy"]
+    seven = passing_features(fresh_trigger=False, rvol=1.0, h1_close=99.0, regime_on=False)
+    out = decide(seven, ctx, coins)
+    assert out["scores"]["LONG"] == 7 and out["bias"] == "BULLISH"
+    assert decide(seven, ctx, cfg["strategy"])["bias"] == "BEARISH"         # Careful: regime OFF is bearish

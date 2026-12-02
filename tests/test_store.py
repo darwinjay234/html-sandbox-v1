@@ -8,7 +8,7 @@ import shutil
 import pandas as pd
 
 from signals.paper import TRADE_COLUMNS, TradeRecord
-from signals.store import SIGNAL_COLUMNS, Store, migrate_state
+from signals.store import QUOTE_COLUMNS, SIGNAL_COLUMNS, Store, migrate_state
 from tests.conftest import FIXTURES
 
 CASH = {"careful": 500.0, "active": 500.0}
@@ -79,3 +79,24 @@ def test_legacy_trades_csv(tmp_path):
     trades = store.load_trades()
     assert list(trades["account"]) == ["careful", "careful", "active"]
     assert trades["trade_id"].tolist()[:2] == legacy["trade_id"].tolist()
+
+
+def test_quotes_round_trip(tmp_path):
+    store = Store(tmp_path)
+    assert store.load_quotes("XAUTPHP").empty and store.quote_days("XAUTPHP") == []
+    store.append_quote("XAUTPHP", "2026-11-25", {"ts": 100, "bid": 1.0, "ask": 2.0, "fx_rate": 58.0})
+    store.append_quote("XAUTPHP", "2026-11-25", {"ts": 160, "bid": 1.5, "ask": 2.5, "fx_rate": 58.0})
+    store.append_quote("XAUTPHP", "2026-11-26", {"ts": 900, "bid": 3.0, "ask": 4.0, "fx_rate": None})
+    assert (tmp_path / "logs" / "quotes" / "XAUTPHP" / "2026-11-25.csv").exists()
+    assert store.quote_days("XAUTPHP") == ["2026-11-25", "2026-11-26"]
+    day = store.load_quotes("XAUTPHP", "2026-11-25")
+    assert list(day.columns) == QUOTE_COLUMNS and day["ts"].tolist() == [100, 160] and day["ask"].tolist() == [2.0, 2.5]
+    assert len(store.load_quotes("XAUTPHP")) == 3 and store.load_quotes("XAUTPHP", "2026-11-27").empty
+
+
+def test_migrate_state_symbols_of_creates_only_listed_ledgers():
+    cash = {**CASH, "coins": 500.0}
+    state = migrate_state({}, SYMBOLS, cash, {"careful": SYMBOLS, "active": SYMBOLS, "coins": ["GC=F"]})
+    assert set(state["accounts"]["coins"]) == {"GC=F"} and set(state["accounts"]["careful"]) == set(SYMBOLS)
+    spy_only = migrate_state({}, ["SPY"], cash, {"careful": ["SPY"], "active": ["SPY"], "coins": []})
+    assert set(spy_only["accounts"]) == {"careful", "active"}                   # no symbols, no ledgers

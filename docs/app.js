@@ -502,8 +502,24 @@ function renderStatus() {
   for (const [symbol, info] of Object.entries(manifest.symbols)) {
     for (const account of shownAccounts()) {
       const st = info.status[account.name];
-      if (st) box.appendChild(statusCard(symbol, info, account, st, start));
+      if (st) box.appendChild(statusCard(symbol, info, account, st, account.start_php || start));
     }
+  }
+}
+
+function venueRows(card, info, account, pos) {
+  // Coins.ph account: the last logged order-book quote and how it compares with the GC=F chart.
+  const name = account.venue.name;
+  const q = info.venue;
+  if (q) {
+    cardRow(card, name, `bid ${fmtNum(q.bid, 1)} / ask ${fmtNum(q.ask, 1)} PHP (spread ${fmtNum(q.spread_bps, 1)} bp) at ${fmtTime(q.ts)}`);
+    const basis = q.basis_bps === null ? '' : `, basis ${(q.basis_bps / 100).toFixed(1)}% (median today)`;
+    cardRow(card, 'vs GC=F chart', `≈ $${fmtNum(q.usd)} at USD/PHP ${fmtNum(q.fx_rate, 3)}${basis}`);
+  } else {
+    cardRow(card, name, 'no quote logged yet');
+  }
+  if (pos && pos.venue) {
+    cardRow(card, 'Position', `long ${fmtNum(pos.venue.qty, 6)} XAUT @ PHP ${fmtNum(pos.venue.entry_php, 1)} (${pos.venue.src})`);
   }
 }
 
@@ -528,9 +544,10 @@ function statusCard(symbol, info, account, st, start) {
     cardRow(card, 'Last signal', 'none yet');
   }
   const pos = st.position;
+  if (account.venue) venueRows(card, info, account, pos);
   if (pos) {
-    cardRow(card, 'Position', `${sideOf(pos).toLowerCase()} ${fmtNum(pos.qty, 4)} @ ${fmtNum(pos.entry_fill)}`);
-    cardRow(card, 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
+    if (!pos.venue) cardRow(card, 'Position', `${sideOf(pos).toLowerCase()} ${fmtNum(pos.qty, 4)} @ ${fmtNum(pos.entry_fill)}`);
+    cardRow(card, account.venue ? `Stop / target (${symbol})` : 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
     cardRow(card, 'Unrealized', `PHP ${fmtNum(pos.unrealized_php)}`, signClass(pos.unrealized_php));
   } else {
     cardRow(card, 'Position', 'flat');
@@ -553,8 +570,8 @@ function renderComparison(box) {
   // Accounts side by side (net, plus "net with min fee" for fee-free accounts), like the report's first table.
   const columns = [];
   for (const a of manifest.accounts) {
-    columns.push({ title: `${a.label} net`, row: statsRow(a.name, 'net') });
-    if (a.min_fee_php === 0) columns.push({ title: `${a.label} with PHP ${manifest.min_fee_scenario_php}/side fee`, row: statsRow(a.name, 'net_with_min_fee') });
+    columns.push({ title: a.venue ? `${a.label} net (real ${a.venue.name} prices)` : `${a.label} net`, row: statsRow(a.name, 'net') });
+    if (a.min_fee_php === 0 && !a.fee_rate) columns.push({ title: `${a.label} with PHP ${manifest.min_fee_scenario_php}/side fee`, row: statsRow(a.name, 'net_with_min_fee') });
   }
   if (!columns.some((c) => c.row.n > 0)) return;
   const symbolDays = Object.values(manifest.symbols).reduce((sum, info) => sum + info.dates.length, 0);
@@ -600,12 +617,16 @@ function renderTrades() {
     box.appendChild(el('p', 'No closed trades yet.', 'muted'));
     return;
   }
-  const headers = ['acct', 'symbol', 'side', 'entry', 'exit', 'reason', 'R', 'net PHP'];
+  const headers = ['acct', 'symbol', 'side', 'entry', 'exit', 'reason', 'R', 'net PHP', 'Coins.ph PHP'];
+  const venueCell = (t) => (t.venue_src
+    ? `${fmtNum(t.venue_entry_php, 1)} → ${fmtNum(t.venue_exit_php, 1)}${t.venue_src === 'live/live' ? '' : ' (model)'}`
+    : '–');
   box.appendChild(makeTable(headers, trades.map((t) => ({
     data: t,
     selected: t.trade_id === selectedTradeId,
     cells: [accountInfo(acct(t)).label, t.symbol, sideOf(t), fmtDateTime(t.entry_ts), fmtTime(t.exit_ts), t.exit_reason,
-      { text: fmtNum(t.r_multiple), cls: signClass(t.r_multiple) }, { text: fmtNum(t.net_pnl_php), cls: signClass(t.net_pnl_php) }],
+      { text: fmtNum(t.r_multiple), cls: signClass(t.r_multiple) }, { text: fmtNum(t.net_pnl_php), cls: signClass(t.net_pnl_php) },
+      venueCell(t)],
   })), (t) => {
     state.symbol = t.symbol;
     state.date = etDate(t.entry_ts);

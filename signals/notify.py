@@ -158,6 +158,12 @@ def format_entry(label: str, symbol: str, pos: dict, features: dict, decision: d
     low, high = features.get("or_low"), features.get("or_high")
     if low is not None and high is not None and low == low and high == high:  # not NaN
         lines.append(f"Opening range {low:,.2f}-{high:,.2f}")
+    venue = pos.get("venue")
+    if venue:
+        k = venue["entry_php"] / fill  # GC=F price -> Coins.ph PHP
+        venue_tp = f"PHP {tp * k:,.0f}" if tp is not None else "none"
+        lines.append(f"Coins.ph XAUT/PHP: buy {venue['qty']:.6f} XAUT at PHP {venue['entry_php']:,.1f} "
+                     f"(ask, {venue['src']}) | stop ≈ PHP {stop * k:,.0f}, target ≈ {venue_tp}")
     lines += [
         regime,
         f"Qty {pos['qty']:.6f} | FX {pos['fx_rate']:.3f} | Fee {_money(pos['entry_fee'])} | "
@@ -178,6 +184,9 @@ def format_exit(label: str, trade, equity_php: float, stats: dict, min_fee_scena
         f"net {_money(trade.net_pnl_php)} ({_pct(trade.net_pnl_php / cost * 100)}) | fees {_money(trade.fees_php)}",
         f"R {trade.r_multiple:+.2f} (net {trade.net_r:+.2f}) | MFE {trade.mfe_r:+.2f}R | MAE {trade.mae_r:+.2f}R",
     ]
+    if trade.venue_src:
+        lines.append(f"Coins.ph XAUT/PHP: sell at PHP {trade.venue_exit_php:,.1f} (bid) | bought at PHP "
+                     f"{trade.venue_entry_php:,.1f} | prices {trade.venue_src}")
     if min_fee_scenario_php and trade.fees_php == 0:
         what_if = trade.gross_pnl_php - 2 * min_fee_scenario_php
         lines.append(f"With PHP {min_fee_scenario_php:g}/side min fee: net {_money(what_if)}")

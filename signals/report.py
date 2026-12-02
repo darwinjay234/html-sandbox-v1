@@ -6,6 +6,7 @@ Every table is per paper account (Careful, Active, ...); the first section compa
 from __future__ import annotations
 
 import argparse
+import logging
 import math
 import sys
 from datetime import datetime, timezone
@@ -17,6 +18,9 @@ from signals.config import load_config, resolve_accounts
 from signals.sessions import ET
 from signals.store import Store, from_iso
 from signals.strategy import lowest_entry_score
+from signals.venue import basis_frame
+
+LOGGER = logging.getLogger(__name__)
 
 BASES = {"gross": ("gross_pnl_php", "r_multiple"), "net": ("net_pnl_php", "net_r"),
          "net_with_min_fee": ("net_with_min_fee_php", "net_with_min_fee_r")}
@@ -99,17 +103,19 @@ def prepare_trades(trades: pd.DataFrame, min_fee_php: float) -> pd.DataFrame:
     return trades.sort_values("exit_et").reset_index(drop=True)
 
 
-def summary_frame(trades: pd.DataFrame, symbols: list[str], starts: dict[str, float]) -> pd.DataFrame:
-    """One row per account, scope (all + each symbol) and basis; starts = {account: PHP per symbol}.
+def summary_frame(trades: pd.DataFrame, symbols: list[str], starts: dict[str, float],
+                  symbols_of: dict[str, list[str]] | None = None) -> pd.DataFrame:
+    """One row per account, scope (all + each of its symbols) and basis; starts = {account: PHP per symbol}.
 
-    trades come from prepare_trades.
+    trades come from prepare_trades; symbols_of = {account: its symbols} (default: all symbols).
     """
     summary = []
     for account, per_symbol in starts.items():
+        own_symbols = (symbols_of or {}).get(account, symbols)
         own = trades[trades["account"] == account] if not trades.empty else trades
-        scopes = [("all", own, per_symbol * len(symbols))]
+        scopes = [("all", own, per_symbol * len(own_symbols))]
         if not own.empty:
-            scopes += [(symbol, own[own["symbol"] == symbol], per_symbol) for symbol in symbols]
+            scopes += [(symbol, own[own["symbol"] == symbol], per_symbol) for symbol in own_symbols]
         for scope, frame, start in scopes:
             for basis, (pnl_col, r_col) in BASES.items():
                 stats = (trade_stats(frame[pnl_col], frame[r_col], frame["exit_day"], start)
@@ -180,8 +186,12 @@ def signal_quality(rows: pd.DataFrame, min_score: int = 7) -> list[list]:
     return table
 
 
-def benchmark(store: Store, symbols: list[str], trades: pd.DataFrame, accounts: list[str]) -> list[list]:
-    """Per day and symbol: window buy-and-hold % (first open -> last close) vs each account's net P/L."""
+def benchmark(store: Store, symbols: list[str], trades: pd.DataFrame, accounts: list[str],
+              symbols_of: dict[str, list[str]] | None = None) -> list[list]:
+    """Per day and symbol: window buy-and-hold % (first open -> last close) vs each account's net P/L.
+
+    NaN (n/a) for a symbol the account does not trade.
+    """
     rows = []
     for symbol in symbols:
         folder = store.bars_path(symbol, "x").parent
@@ -193,8 +203,8 @@ def benchmark(store: Store, symbols: list[str], trades: pd.DataFrame, accounts: 
             bh = (float(bars["close"].iloc[-1]) / float(bars["open"].iloc[0]) - 1) * 100
             nets = []
             for account in accounts:
-                net = 0.0
-                if not trades.empty:
+                net = 0.0 if symbol in (symbols_of or {}).get(account, symbols) else float("nan")
+                if net == net and not trades.empty:
                     mask = ((trades["symbol"] == symbol) & (trades["account"] == account)
                             & (trades["exit_day"].astype(str) == day))
                     net = float(trades.loc[mask, "net_pnl_php"].sum())
@@ -204,11 +214,11 @@ def benchmark(store: Store, symbols: list[str], trades: pd.DataFrame, accounts: 
 
 
 def comparison(summary_df: pd.DataFrame, accounts: dict, symbol_days: int) -> tuple[list[str], list[list]]:
-    """Careful vs Active table: one column per account (net), plus "net with min fee" for fee-free accounts."""
+    """Accounts side by side: one column per account (net), plus "net with min fee" for fee-free accounts."""
     columns = []
     for name, acc in accounts.items():
         columns.append((f"{acc['label']} net", name, "net"))
-        if acc["paper"]["min_fee_php"] == 0:
+        if acc["paper"]["min_fee_php"] == 0 and acc["paper"]["fee_rate"] == 0:
             columns.append((f"{acc['label']} net with min fee", name, "net_with_min_fee"))
     stats = []
     for _, name, basis in columns:
@@ -249,23 +259,49 @@ def account_detail(trades: pd.DataFrame, summary_df: pd.DataFrame, name: str, la
     return lines + [""]
 
 
+def venue_section(trades: pd.DataFrame, store: Store, acc: dict) -> list[str]:
+    """Execution table of a venue-priced account: live vs model legs, fees, spread and the price gap to GC=F."""
+    execution, symbol = acc["execution"], acc["symbols"][0]
+    venue_symbol = execution["symbol"]
+    src = trades["venue_src"].dropna().astype(str) if "venue_src" in trades.columns else pd.Series(dtype=str)
+    legs = [leg for value in src for leg in value.split("/")]
+    quotes = basis_frame(store.load_quotes(venue_symbol), store.load_archived_bars(symbol))
+
+    def median(column: str) -> float:
+        return float(quotes[column].median()) if not quotes.empty else float("nan")
+
+    rows = [["trades", len(trades)], ["legs live / model", f"{legs.count('live')} / {legs.count('model')}"],
+            ["fee per side", f"{acc['paper']['fee_rate'] * 100:g}%"],
+            ["mean fees per trade (PHP)", float(trades["fees_php"].mean()) if not trades.empty else float("nan")],
+            ["quotes logged", len(quotes)], ["median spread (bp)", median("spread_bps")],
+            ["median Coins.ph ÷ USD/PHP vs GC=F (bp)", median("basis_bps")]]
+    return [f"## {acc['label']}: execution ({venue_symbol})", ""] + _table(["metric", "value"], rows) + [""]
+
+
 def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
     symbols = list(cfg["instruments"])
     accounts = resolve_accounts(cfg)
     starts = {name: float(acc["paper"]["starting_equity_php_per_symbol"]) for name, acc in accounts.items()}
+    symbols_of = {name: acc["symbols"] for name, acc in accounts.items()}
     min_fee = float(cfg["paper"].get("min_fee_scenario_php", 0))
     trades = prepare_trades(store.load_trades(), min_fee)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = ["# SPY / gold paper signal report", "", f"Generated {now}. Paper only, not financial advice.", ""]
 
-    summary_df = summary_frame(trades, symbols, starts)
+    summary_df = summary_frame(trades, symbols, starts, symbols_of)
     symbol_days = sum(len(store.archived_days(symbol)) for symbol in symbols)
     title = " vs ".join(acc["label"] for acc in accounts.values())
     lines += [f"## {title} (all symbols)", ""]
     headers, rows = comparison(summary_df, accounts, symbol_days)
     lines += _table(headers, rows)
     lines += ["", f"R uses P/L per unit risk; net includes the account's fees. \"net with min fee\" charges "
-                  f"PHP {min_fee:g} per side (PHP {2 * min_fee:g} per trade) to a fee-free account for comparison.", ""]
+                  f"PHP {min_fee:g} per side (PHP {2 * min_fee:g} per trade) to a fee-free account for comparison."]
+    for acc in accounts.values():
+        if acc["execution"]:
+            lines += [f"{acc['label']}: live order-book prices when the alert fires (ask to buy, bid to sell), fee "
+                      f"{acc['paper']['fee_rate'] * 100:g}%/side; model legs use the GC=F move and a "
+                      f"{acc['execution']['fallback_spread_bps']:g} bp spread."]
+    lines += [""]
 
     for name, acc in accounts.items():
         own = trades[trades["account"] == name] if not trades.empty else trades
@@ -278,7 +314,12 @@ def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
 
     for name, acc in accounts.items():
         own = trades[trades["account"] == name] if not trades.empty else trades
-        lines += account_detail(own, summary_df, name, acc["label"], starts[name] * len(symbols))
+        lines += account_detail(own, summary_df, name, acc["label"], starts[name] * len(acc["symbols"]))
+        if acc["execution"] and acc["symbols"]:
+            try:
+                lines += venue_section(own, store, acc)
+            except Exception as exc:  # noqa: BLE001 - the venue table must never drop the rest of the report
+                LOGGER.exception("Venue section failed: %s", exc)
 
     closes = {}
     for symbol in symbols:
@@ -294,7 +335,7 @@ def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
                   else ["No signals yet."])
         lines += [""]
 
-    bench = benchmark(store, symbols, trades, list(accounts))
+    bench = benchmark(store, symbols, trades, list(accounts), symbols_of)
     lines += ["## Benchmark: window buy-and-hold vs each account", ""]
     lines += (_table(["day", "symbol", "buy&hold %", *[f"{acc['label']} net PHP" for acc in accounts.values()]],
                      bench) if bench else ["No archived bars yet."])
