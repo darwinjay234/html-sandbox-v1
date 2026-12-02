@@ -100,7 +100,7 @@ paper:
 # Paper accounts traded side by side on the same bars. The top-level strategy/risk/paper sections are the
 # Careful account; every other account lists only the settings it changes (shallow merge per section).
 accounts:
-  careful: {label: Careful, id_tag: ""}
+  careful: {label: Careful, id_tag: "", strategy: {news_blackout: true}}
   active:
     label: Active
     id_tag: A                          # trade ids SPY-20261125-A1
@@ -112,6 +112,7 @@ accounts:
       max_entries_per_day: 2
       max_losses_per_day: 1
       time_stop_min: 60                # exit after 60 min if not in profit and not at breakeven
+      news_blackout: false             # trades through news (Coins.ph has it on: with/without comparison)
     risk: {min_risk_bps: 20}
     paper: {min_fee_php: 0}
   coins:
@@ -123,6 +124,7 @@ accounts:
       symbol: XAUTPHP                  # Tether Gold in PHP, 1 XAUT = 1 troy oz
       fallback_spread_bps: 20          # "model" fills only (no live quote); measured ~20 bp 2026-12-02
     strategy:                          # Active's rules, long only (spot: no shorting, no leverage); keep in sync
+                                       # except news_blackout, which differs on purpose (with/without news)
       sides: [LONG]
       regime_gate: false
       range_break_gate: true
@@ -130,6 +132,7 @@ accounts:
       max_entries_per_day: 2
       max_losses_per_day: 1
       time_stop_min: 60
+      news_blackout: true
     risk: {min_risk_bps: 20}
     paper:
       starting_equity_php_per_symbol: 500    # same as Active's gold ledger so PHP numbers compare directly
@@ -146,6 +149,17 @@ schedule:
   loop_offset_s: 3
   checkpoint_every_min: 15             # also refreshes the dashboard JSON
   event_blackouts_file: event_blackouts.yaml
+
+# Automatic high-impact USD news (accounts with strategy.news_blackout: true). No new entries from before_min
+# before to after_min after each release; an open position is closed (exit NEWS) at the next 5m decision.
+# Source: the ForexFactory weekly feed (fetched once per session), else this week's saved copy, else fallback_file.
+news:
+  feed_url: https://nfs.faireconomy.media/ff_calendar_thisweek.json
+  country: USD
+  impacts: [High]
+  before_min: 15
+  after_min: 30
+  fallback_file: news_fallback.yaml    # FOMC / NFP / CPI times, used only when the feed and the saved copy fail
 
 notify:
   digest_every_min: 60

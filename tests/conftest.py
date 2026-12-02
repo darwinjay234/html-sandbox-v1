@@ -1,4 +1,4 @@
-"""Shared fixtures: config, Yahoo payload loaders, and fake source / clock / notifier (no network)."""
+"""Shared fixtures: config, Yahoo payload loaders, and fake source / clock / notifier / news (no network)."""
 
 from __future__ import annotations
 
@@ -119,3 +119,19 @@ class FakeVenue:
         mid = close * self.fx * (1 + self.basis)
         half = mid * self.spread_bps / 2e4
         return mid - half, mid + half
+
+
+class FakeNews:
+    """ForexFactory stand-in: week() returns the given calendar rows (or raises if fail is set)."""
+
+    label = "ForexFactory"
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.fail = False
+        self.last_status = 200
+
+    def week(self) -> list[dict]:
+        if self.fail:
+            raise RuntimeError("simulated ForexFactory outage")
+        return self.rows

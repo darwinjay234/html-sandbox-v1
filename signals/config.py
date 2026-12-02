@@ -26,6 +26,7 @@ REQUIRED = {
     "notify": ["digest_every_min", "log_channel_prefix", "max_chars"],
     "storage": ["data_dir"],
     "dashboard": ["levels", "channel"],
+    "news": ["feed_url", "country", "impacts", "before_min", "after_min", "fallback_file"],
 }
 INSTRUMENT_KEYS = ["source_symbols", "calendar", "window", "h1_offset_min", "costs", "max_data_lag_min"]
 WINDOW_KEYS = ["start", "end", "entry_delay_min", "entry_cutoff_min", "flatten_min"]
@@ -39,9 +40,10 @@ ACCOUNT_KEYS = {"label", "id_tag", "symbols", "execution", "strategy", "risk", "
 EXECUTION_KEYS = {"venue", "symbol", "fallback_spread_bps"}
 VENUES = {"coins_ph"}
 SIDES = {"LONG", "SHORT"}
-# Account-only strategy settings; these defaults are the Careful rules (long only, regime gated).
+# Account-only strategy settings; these defaults are the Careful rules (long only, regime gated) without the
+# news blackout (config.yaml turns it on per account).
 STRATEGY_EXTRAS = {"sides": ["LONG"], "regime_gate": True, "range_break_gate": False, "entry_score_schedule": None,
-                   "max_losses_per_day": None, "time_stop_min": None}
+                   "max_losses_per_day": None, "time_stop_min": None, "news_blackout": False}
 OVERRIDE_KEYS = {"strategy": set(REQUIRED["strategy"]) | set(STRATEGY_EXTRAS), "risk": set(REQUIRED["risk"]),
                  "paper": set(REQUIRED["paper"]) | {"min_fee_scenario_php"}}
 
@@ -135,6 +137,8 @@ def _check_strategy(strat: dict, where: str) -> None:
         raise ValueError(f"config {where}.strategy.max_losses_per_day must be null or >= 1")
     if strat["time_stop_min"] is not None:
         _positive(strat["time_stop_min"], f"{where}.strategy.time_stop_min")
+    if not isinstance(strat["news_blackout"], bool):
+        raise ValueError(f"config {where}.strategy.news_blackout must be true or false")
 
 
 def _check_execution(account: dict, where: str) -> None:
@@ -231,3 +235,10 @@ def validate_config(cfg: dict) -> None:
             _positive(dash[name][key], f"dashboard.{name}.{key}")
     if dash["levels"]["min_touches"] < 1:
         raise ValueError("config dashboard.levels.min_touches must be >= 1")
+
+    news = cfg["news"]
+    for key in ("before_min", "after_min"):
+        if not isinstance(news[key], (int, float)) or news[key] < 0:
+            raise ValueError(f"config news.{key} must be a number >= 0")
+    if not isinstance(news["impacts"], list) or not news["impacts"]:
+        raise ValueError("config news.impacts must be a non-empty list (e.g. [High])")

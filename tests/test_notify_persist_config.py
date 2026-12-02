@@ -5,7 +5,7 @@ import pytest
 
 from signals import persist
 from signals.config import resolve_accounts, validate_config
-from signals.notify import Notifier, format_entry, format_error, format_exit, truncate
+from signals.notify import Notifier, format_entry, format_error, format_exit, format_session_start, truncate
 from signals.paper import TradeRecord
 
 
@@ -199,9 +199,31 @@ def test_resolve_accounts_merges_overrides(cfg):
     (lambda a: a["coins"]["execution"].update(fallback_spread_bps=-1), "fallback_spread_bps"),
     (lambda a: a["coins"]["strategy"].update(sides=["LONG", "SHORT"]), "long only"),
     (lambda a: a["coins"].update(symbols=["SPY", "GC=F"]), "exactly one symbol"),
+    (lambda a: a["active"]["strategy"].update(news_blackout="yes"), "news_blackout"),
 ])
 def test_account_validation(cfg, change, match):
     bad = copy.deepcopy(cfg)
     change(bad["accounts"])
     with pytest.raises(ValueError, match=match):
         validate_config(bad)
+
+
+def test_news_config_validation(cfg):
+    with pytest.raises(ValueError, match="news"):
+        validate_config({key: value for key, value in cfg.items() if key != "news"})
+    for change, match in (({"before_min": -1}, "before_min"), ({"after_min": "30"}, "after_min"),
+                          ({"impacts": []}, "impacts")):
+        with pytest.raises(ValueError, match=match):
+            validate_config(dict(cfg, news=dict(cfg["news"], **change)))
+    accounts = resolve_accounts(cfg)
+    assert [accounts[name]["strategy"]["news_blackout"] for name in accounts] == [True, False, True]
+
+
+def test_session_start_news_line_only_with_a_source():
+    info = {"date": "2026-12-04", "day_type": "regular", "fx": "58.000", "symbols": {}, "blackouts": "",
+            "news": "08:15-09:00 Average Hourly Earnings m/m / Non-Farm Employment Change", "news_source": "feed",
+            "news_accounts": "Careful, Coins.ph"}
+    text = format_session_start(info)
+    assert text.endswith("News today (feed): 08:15-09:00 Average Hourly Earnings m/m / Non-Farm Employment Change "
+                         "| rule on: Careful, Coins.ph")
+    assert "News today" not in format_session_start(dict(info, news_source=None))

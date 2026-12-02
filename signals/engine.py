@@ -8,6 +8,7 @@ Several paper accounts (config `accounts`, e.g. Careful and Active) trade the sa
 once per decision, then each account decides and fills on its own ledger. The bar cursors are shared.
 An account trades only its own `symbols`. One with `execution` (Coins.ph) decides on the same bars but prices
 its fills from the venue's order book (signals/venue.py), fetched once a minute after the bar polls.
+With a news feed (signals/news.py), accounts with news_blackout on skip entries and exit around big US releases.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import time
 from signals import dashboard, notify, report
 from signals.bars import completed_5m_buckets, merge_bars
 from signals.config import resolve_accounts
+from signals.news import load_news, today_text
 from signals.paper import close_position, equity_php, intrabar_exit, open_position, side_of, update_trailing
 from signals.persist import git_checkpoint
 from signals.regime import Regime, daily_regime
@@ -41,7 +43,7 @@ def _round(value):
 
 class Engine:
     def __init__(self, cfg: dict, source, store, notifier, clock=time.time, checkpoint=git_checkpoint,
-                 announce: bool = True, mode: str = "session", venue=None) -> None:
+                 announce: bool = True, mode: str = "session", venue=None, news=None) -> None:
         self.cfg, self.source, self.store, self.notifier, self.clock = cfg, source, store, notifier, clock
         self.checkpoint, self.announce, self.mode = checkpoint, announce, mode
         self.symbols = list(cfg["instruments"])
@@ -51,6 +53,9 @@ class Engine:
                                 for symbol in self.symbols}
         pairs = [(name, symbol) for symbol, names in self.symbol_accounts.items() for name in names]
         self.venue = venue
+        self.news = news                    # news feed client (signals/news.py), None = no news windows
+        self.news_windows: list = []
+        self.news_source: str | None = None
         # Venue symbol (XAUTPHP) -> the instrument it prices (GC=F).
         self.venue_symbols = {acc["execution"]["symbol"]: symbol for acc in self.accounts.values()
                               if acc["execution"] for symbol in acc["symbols"]}
@@ -82,6 +87,7 @@ class Engine:
         self.keep_from = et_epoch(self.today, "00:00") - KEEP_DAYS * 86400
         self.windows = day_windows(self.today, self.cfg)
         self.blackouts = load_blackouts(self.cfg["schedule"]["event_blackouts_file"])
+        self.news_windows, self.news_source = load_news(self.news, self.store, self.today, self.cfg["news"])
         cash = {name: acc["paper"]["starting_equity_php_per_symbol"] for name, acc in self.accounts.items()}
         symbols_of = {name: acc["symbols"] for name, acc in self.accounts.items()}
         self.state = self.store.load_state(self.symbols, cash, symbols_of)
@@ -256,8 +262,9 @@ class Engine:
         ctx = {"in_position": st["position"] is not None, "position": st["position"], "pending": pending is not None,
                "entries_today": st["entries_today"], "losses_today": st["losses_today"],
                "cooldown_until": st["cooldown_until"], "blackout": active_blackout(self.blackouts, decision_ts),
-               "now": now, "window": self.windows[symbol], "max_data_lag_min": inst["max_data_lag_min"],
-               "cash_php": st["cash_php"], "min_fee_php": acc["paper"]["min_fee_php"], "fx": self.fx}
+               "news": active_blackout(self.news_windows, decision_ts), "now": now, "window": self.windows[symbol],
+               "max_data_lag_min": inst["max_data_lag_min"], "cash_php": st["cash_php"],
+               "min_fee_php": acc["paper"]["min_fee_php"], "fx": self.fx}
         out = decide(features, ctx, acc["strategy"])
         if out["action"] in ENTRY_SIDE:
             st["pending"] = {"side": out["action"], "decision_ts": decision_ts, "atr": features["atr"],
@@ -437,8 +444,12 @@ class Engine:
         day_start = et_epoch(self.today, "00:00")
         names = sorted({item["name"] for item in self.blackouts
                         if item["start"] < day_start + 86400 and item["end"] > day_start})
+        news_accounts = [acc["label"] for acc in self.accounts.values()
+                         if acc["strategy"]["news_blackout"] and acc["symbols"]]
         return {"date": self.today.isoformat(), "day_type": day_type, "symbols": symbols,
-                "fx": f"{self.fx:.3f}" if self.fx else "unavailable", "blackouts": ", ".join(names)}
+                "fx": f"{self.fx:.3f}" if self.fx else "unavailable", "blackouts": ", ".join(names),
+                "news": today_text(self.news_windows, self.today), "news_source": self.news_source,
+                "news_accounts": ", ".join(news_accounts)}
 
     def _digest_info(self, now: float) -> dict:
         symbols = {}
