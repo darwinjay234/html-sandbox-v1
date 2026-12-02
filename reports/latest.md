@@ -1,6 +1,6 @@
 # SPY / gold paper signal report
 
-Generated 2026-12-02 18:50 UTC. Paper only, not financial advice.
+Generated 2026-12-02 21:04 UTC. Paper only, not financial advice.
 
 ## Careful vs Active vs Coins.ph (all symbols)
 
@@ -152,34 +152,34 @@ No closed trades yet.
 | mean fees per trade (PHP) | n/a |
 | quotes logged | 332 |
 | median spread (bp) | 19.996 |
-| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -98.196 |
+| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -98.110 |
 
 ## Careful: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 124 | 0.706 | 0.350 | -2.451 |
-| 4-6 | 117 | 3.803 | 4.142 | 5.992 |
-| 7-10 | 153 | -3.940 | -6.325 | -3.313 |
-| S>=7 but gate failed | 153 | -3.940 | -6.325 | -3.313 |
+| 0-3 | 126 | 0.820 | 0.425 | -2.318 |
+| 4-6 | 128 | 3.570 | 4.235 | 5.574 |
+| 7-10 | 165 | -3.808 | -6.227 | -3.255 |
+| S>=7 but gate failed | 165 | -3.808 | -6.227 | -3.255 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 111 | -0.848 | -1.797 | 3.274 |
-| 7-10 | 143 | -0.839 | -2.195 | 2.030 |
-| S>=6 but gate failed | 185 | -1.144 | -2.768 | 3.010 |
+| 4-6 | 124 | -0.835 | -1.183 | 2.841 |
+| 7-10 | 155 | -0.949 | -2.444 | 1.574 |
+| S>=6 but gate failed | 203 | -1.195 | -2.729 | 2.391 |
 
 ## Coins.ph: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 29 | 2.607 | 5.690 | 5.300 |
-| 4-6 | 18 | -5.014 | -6.991 | -9.023 |
-| 7-10 | 15 | 2.064 | -15.025 | -28.174 |
-| S>=6 but gate failed | 19 | 1.488 | -15.467 | -28.103 |
+| 0-3 | 29 | 2.616 | 5.700 | 5.300 |
+| 4-6 | 18 | -5.032 | -7.026 | -9.023 |
+| 7-10 | 15 | 2.104 | -15.000 | -28.242 |
+| S>=6 but gate failed | 19 | 1.549 | -15.448 | -28.103 |
 
 ## Benchmark: window buy-and-hold vs each account
 
@@ -187,7 +187,7 @@ No closed trades yet.
 |---|---|---|---|---|---|
 | 2026-11-30 | SPY | 0.031 | 0.000 | 0.000 | n/a |
 | 2026-12-01 | SPY | 0.495 | 0.000 | -1.428 | n/a |
-| 2026-12-02 | SPY | 0.243 | 0.000 | 0.000 | n/a |
+| 2026-12-02 | SPY | 0.136 | 0.000 | 0.000 | n/a |
 | 2026-11-30 | GC=F | -0.234 | 0.000 | 0.000 | 0.000 |
 | 2026-12-01 | GC=F | -1.670 | 0.000 | 2.545 | 0.000 |
 | 2026-12-02 | GC=F | 0.212 | 0.000 | -1.717 | 0.000 |
