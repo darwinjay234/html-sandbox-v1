@@ -6,6 +6,8 @@ restart backfill all use this one path, and state (last_ts / last_decision) make
 
 Several paper accounts (config `accounts`, e.g. Careful and Active) trade the same bars: features are computed
 once per decision, then each account decides and fills on its own ledger. The bar cursors are shared.
+An account trades only its own `symbols`. One with `execution` (Coins.ph) decides on the same bars but prices
+its fills from the venue's order book (signals/venue.py), fetched once a minute after the bar polls.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from signals.sessions import (active_blackout, day_windows, et_date, et_epoch, f
 from signals.sources import empty_bars, fetch_fx
 from signals.store import iso
 from signals.strategy import compute_features, decide
+from signals.venue import QUOTE_MAX_AGE_S, venue_close, venue_fill
 
 LOGGER = logging.getLogger(__name__)
 KEEP_DAYS = 8
@@ -38,12 +41,20 @@ def _round(value):
 
 class Engine:
     def __init__(self, cfg: dict, source, store, notifier, clock=time.time, checkpoint=git_checkpoint,
-                 announce: bool = True, mode: str = "session") -> None:
+                 announce: bool = True, mode: str = "session", venue=None) -> None:
         self.cfg, self.source, self.store, self.notifier, self.clock = cfg, source, store, notifier, clock
         self.checkpoint, self.announce, self.mode = checkpoint, announce, mode
         self.symbols = list(cfg["instruments"])
         self.accounts = resolve_accounts(cfg)
-        pairs = [(name, symbol) for name in self.accounts for symbol in self.symbols]
+        # Per symbol, the accounts that trade it (config order, so Careful/Active rows keep their order).
+        self.symbol_accounts = {symbol: [name for name, acc in self.accounts.items() if symbol in acc["symbols"]]
+                                for symbol in self.symbols}
+        pairs = [(name, symbol) for symbol, names in self.symbol_accounts.items() for name in names]
+        self.venue = venue
+        # Venue symbol (XAUTPHP) -> the instrument it prices (GC=F).
+        self.venue_symbols = {acc["execution"]["symbol"]: symbol for acc in self.accounts.values()
+                              if acc["execution"] for symbol in acc["symbols"]}
+        self.quotes: dict[str, dict] = {}
         self.bars = {symbol: empty_bars() for symbol in self.symbols}
         self.data_time: dict[str, int | None] = dict.fromkeys(self.symbols)
         self.regimes = dict.fromkeys(self.symbols, OFF)
@@ -72,10 +83,11 @@ class Engine:
         self.windows = day_windows(self.today, self.cfg)
         self.blackouts = load_blackouts(self.cfg["schedule"]["event_blackouts_file"])
         cash = {name: acc["paper"]["starting_equity_php_per_symbol"] for name, acc in self.accounts.items()}
-        self.state = self.store.load_state(self.symbols, cash)
+        symbols_of = {name: acc["symbols"] for name, acc in self.accounts.items()}
+        self.state = self.store.load_state(self.symbols, cash, symbols_of)
         self.fx = self._fetch_fx()
         for symbol in self.symbols:
-            for name in self.accounts:
+            for name in self.symbol_accounts[symbol]:
                 st = self._ledger(name, symbol)
                 if st["day"] != self.today.isoformat():
                     st.update(day=self.today.isoformat(), entries_today=0, losses_today=0)
@@ -87,6 +99,7 @@ class Engine:
                 self.counts["fetch_errors"] += 1
                 LOGGER.error("%s daily fetch failed (%s); regime OFF.", symbol, exc)
             self._poll(symbol, now, warm=True)
+        self._fetch_quotes(now)
         self.store.save_state(self.state)
         if self.announce:
             self.notifier.log(notify.format_session_start(self._session_info()))
@@ -96,6 +109,7 @@ class Engine:
         for symbol in self.symbols:
             if self._polling(symbol, now):
                 self._poll(symbol, now)
+        self._fetch_quotes(now)  # after the bar polls, so a slow venue never delays Careful/Active
         if now - self.last_checkpoint >= self.cfg["schedule"]["checkpoint_every_min"] * 60:
             self._checkpoint("Periodic signal checkpoint")
         if self.announce and now - self.last_digest >= self.cfg["notify"]["digest_every_min"] * 60:
@@ -166,6 +180,32 @@ class Engine:
                 LOGGER.info("%s data is fresh again.", symbol)
         self.process_new_bars(symbol)
 
+    def _fetch_quotes(self, now: float) -> None:
+        """One venue quote per venue symbol while its instrument is polled; cached for fills and logged."""
+        if self.venue is None:
+            return
+        for venue_symbol, symbol in self.venue_symbols.items():
+            if not self._polling(symbol, now):
+                continue
+            try:
+                bid, ask = self.venue.book(venue_symbol)
+            except Exception as exc:  # noqa: BLE001 - no quote just means "model" fills
+                LOGGER.warning("%s %s quote failed: %s", self.venue.label, venue_symbol, exc)
+                continue
+            self.quotes[venue_symbol] = {"ts": now, "bid": bid, "ask": ask}
+            self.store.append_quote(venue_symbol, et_date(now).isoformat(),
+                                    {"ts": int(now), "bid": bid, "ask": ask, "fx_rate": self.fx})
+
+    def _venue_fill(self, name: str, symbol: str, side: str, ts: int, raw: float, pos: dict | None = None) -> dict:
+        """Live venue price if the quote is fresh, the bar is no replay and (exits) the entry was live; else model."""
+        execution, now = self.accounts[name]["execution"], self.clock()
+        quote = self.quotes.get(execution["symbol"])
+        replay_s = (self.cfg["instruments"][symbol]["max_data_lag_min"] + 2) * 60
+        live = (quote is not None and now - quote["ts"] <= QUOTE_MAX_AGE_S and now - ts <= replay_s
+                and (pos is None or pos["venue"]["src"] == "live"))
+        ref = None if live else ((raw * self.fx, raw) if pos is None else (pos["venue"]["mid"], pos["venue"]["raw"]))
+        return venue_fill(side, raw, quote, ref, execution["fallback_spread_bps"])
+
     def _mark_stale(self, symbol: str, now: float, reason: str) -> None:
         self.stale[symbol] = True
         LOGGER.warning("%s STALE: %s", symbol, reason)
@@ -192,7 +232,7 @@ class Engine:
             if kind == 0:
                 self._decide(symbol, payload)
             else:
-                for name in self.accounts:
+                for name in self.symbol_accounts[symbol]:
                     self._on_bar(name, symbol, payload)
                 cursor["last_ts"] = int(payload["ts"])
         if events:
@@ -206,7 +246,7 @@ class Engine:
             return
         now = self.clock()
         self.counts["decisions"] += 1
-        for name in self.accounts:
+        for name in self.symbol_accounts[symbol]:
             self._decide_account(name, symbol, features, now)
 
     def _decide_account(self, name: str, symbol: str, features: dict, now: float) -> None:
@@ -272,14 +312,21 @@ class Engine:
             return
         ts, side = int(bar["ts"]), ENTRY_SIDE[action]
         trade_id = f"{symbol}-{fmt_et(ts, '%Y%m%d')}-{acc['id_tag']}{st['trade_seq'] + 1}"
+        costs, fill = inst["costs"], None
+        if acc["execution"]:
+            fill = self._venue_fill(name, symbol, "BUY", ts, float(bar["open"]))
+            costs = {"spread_bps": fill["spread_bps"], "slippage_bps": 0.0}
         pos = open_position(side, st["cash_php"], bar["open"], self.fx, pending["atr"], ts, pending["decision_ts"],
-                            symbol=symbol, trade_id=trade_id, score=pending["score"], costs=inst["costs"],
+                            symbol=symbol, trade_id=trade_id, score=pending["score"], costs=costs,
                             risk=acc["risk"], paper=acc["paper"], flatten_at=window.flatten_at,
                             window_close=window.close, account=name, threshold=pending.get("threshold"),
                             regime_on=pending["features"]["regime_on"])
         if pos is None:
             LOGGER.warning("%s %s %s skipped: insufficient cash.", name, symbol, action)
             return
+        if fill:
+            pos["venue"] = {"entry_php": fill["price"], "mid": fill["mid"], "raw": float(bar["open"]),
+                            "qty": pos["notional_php"] / fill["price"], "src": fill["src"]}
         st["trade_seq"] += 1
         st["cash_php"] -= pos["notional_php"] + pos["entry_fee"]
         st["position"] = pos
@@ -297,9 +344,15 @@ class Engine:
     def _close(self, name: str, symbol: str, raw_exit: float, ts: int, reason: str) -> None:
         acc, st = self.accounts[name], self._ledger(name, symbol)
         strat = acc["strategy"]
-        action = "SELL" if side_of(st["position"]) == "LONG" else "COVER"
-        record, cash_back = close_position(st["position"], raw_exit, ts, reason,
-                                           self.cfg["instruments"][symbol]["costs"], acc["paper"])
+        pos = st["position"]
+        action = "SELL" if side_of(pos) == "LONG" else "COVER"
+        costs, fill = self.cfg["instruments"][symbol]["costs"], None
+        if pos.get("venue"):
+            fill = self._venue_fill(name, symbol, "SELL", ts, float(raw_exit), pos)
+            costs = {"spread_bps": fill["spread_bps"], "slippage_bps": 0.0}
+        record, cash_back = close_position(pos, raw_exit, ts, reason, costs, acc["paper"])
+        if fill:
+            record, cash_back = venue_close(record, pos, fill, acc["paper"])
         st["cash_php"] += cash_back
         st["position"] = None
         st["pending"] = None
@@ -343,6 +396,8 @@ class Engine:
         pos = self._ledger(name, symbol)["position"]
         if pos is None:
             return "flat"
+        if pos.get("venue"):
+            return f"long {pos['venue']['qty']:.6f} XAUT @ PHP {pos['venue']['entry_php']:,.1f}"
         return f"{side_of(pos).lower()} {pos['qty']:.6f} @ {pos['entry_fill']:,.2f} stop {pos['stop']:,.2f}"
 
     def _score_text(self, name: str, out: dict) -> str:
@@ -356,7 +411,8 @@ class Engine:
     def _accounts_info(self, symbol: str) -> dict:
         """{label: score, bias, position, equity, trades and net today} for the start / digest / end messages."""
         rows = {}
-        for name, acc in self.accounts.items():
+        for name in self.symbol_accounts[symbol]:
+            acc = self.accounts[name]
             out = (self.last_eval[(name, symbol)] or ({}, {}))[1]
             trades = self.trades_today[(name, symbol)]
             rows[acc["label"]] = {"score": self._score_text(name, out), "bias": out.get("bias", ""),
@@ -388,7 +444,8 @@ class Engine:
         symbols = {}
         for symbol in self.symbols:
             data_time = self.data_time[symbol]
-            evaluation = next((ev for ev in (self.last_eval[(name, symbol)] for name in self.accounts) if ev), None)
+            evaluations = (self.last_eval[(name, symbol)] for name in self.symbol_accounts[symbol])
+            evaluation = next((ev for ev in evaluations if ev), None)
             symbols[symbol] = {
                 "close": f"{evaluation[0]['close']:,.2f}" if evaluation else "n/a",
                 "lag": f"{now - data_time:.0f}s" if data_time else "n/a",

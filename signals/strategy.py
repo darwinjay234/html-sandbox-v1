@@ -195,10 +195,11 @@ def decide(features: dict, ctx: dict, strat: dict) -> dict:
     long_s, short_s = scores["LONG"][0], scores["SHORT"][0]
     end, window = features["decision_ts"], ctx["window"]
     threshold = entry_threshold(strat, end - window.entry_start, ctx["entries_today"])
-    two_sided = "SHORT" in sides
+    two_sided = "SHORT" in sides  # two-sided or ungated accounts: bias from the scores alone, not the regime
     out = {"failed_gates": [], "action": "HOLD", "reason": "", "threshold": threshold,
            "scores": {"LONG": long_s, "SHORT": short_s},
-           "bias": symmetric_bias(long_s, short_s, strat) if two_sided else bias(long_s, features["regime_on"], strat)}
+           "bias": (symmetric_bias(long_s, short_s, strat) if two_sided or not _extra(strat, "regime_gate")
+                    else bias(long_s, features["regime_on"], strat))}
 
     if ctx["in_position"]:
         pos = ctx.get("position") or {}

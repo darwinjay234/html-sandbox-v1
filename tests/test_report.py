@@ -74,7 +74,9 @@ def test_report_files_from_known_trades(tmp_path, cfg):
     assert "### Careful: by exit reason" in text and "### Careful: by entry score" in text
     assert "insufficient sample" in text
     summary = pd.read_csv(tmp_path / "reports" / "summary.csv")
-    assert set(summary["scope"]) == {"all", "SPY", "GC=F"} and set(summary["account"]) == {"careful", "active"}
+    assert set(summary["scope"]) == {"all", "SPY", "GC=F"}
+    assert set(summary["account"]) == {"careful", "active", "coins"}
+    assert summary[summary["account"] == "coins"]["scope"].unique().tolist() == ["all"]   # no trades yet
     careful = summary[summary["account"] == "careful"]
     row = careful[(careful["scope"] == "all") & (careful["basis"] == "net")].iloc[0]
     assert row["n"] == 4 and row["total_php"] == pytest.approx(0.0)
@@ -92,8 +94,8 @@ def test_signal_quality_forward_returns(tmp_path, cfg):
     # Decision 10:05 ET: base close at 10:04 = 100.04, +15m close at 10:19 = 100.19 -> ~15 bps.
     line = next(row for row in text.splitlines() if row.startswith("| S>=7 but gate failed"))
     assert "| 1 | 14.994 |" in line
-    assert "| 2026-11-25 | SPY | 1.190 | 0.000 | 0.000 |" in text        # buy & hold 100.00 -> 101.19
-    assert "| day | symbol | buy&hold % | Careful net PHP | Active net PHP |" in text
+    assert "| 2026-11-25 | SPY | 1.190 | 0.000 | 0.000 | n/a |" in text  # buy & hold 100.00 -> 101.19; no SPY at Coins
+    assert "| day | symbol | buy&hold % | Careful net PHP | Active net PHP | Coins.ph net PHP |" in text
 
 
 def test_min_fee_scenario_and_regime_alignment(tmp_path):
@@ -111,11 +113,13 @@ def test_comparison_and_active_breakdowns(tmp_path, cfg):
     active_trades(store)
     text, summary = build_report(store, cfg)
     lines = text.splitlines()
-    assert "## Careful vs Active (all symbols)" in text
-    assert "| metric | Careful net | Active net | Active net with min fee |" in lines
-    assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 |"
+    assert "## Careful vs Active vs Coins.ph (all symbols)" in text
+    # Coins.ph pays a fee rate, so it gets no "net with min fee" column.
+    assert "| metric | Careful net | Active net | Active net with min fee | Coins.ph net |" in lines
+    assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 | 0 |"
     assert next(line for line in lines if line.startswith("| total PHP |")) == \
-        "| total PHP | 0.000 | 6.000 | -94.000 |"
+        "| total PHP | 0.000 | 6.000 | -94.000 | n/a |"
+    assert "Coins.ph: live order-book prices when the alert fires" in text
     for title in ("## Active: by side", "## Active: by entry threshold", "## Active: by regime alignment"):
         assert title in text
     assert "| SHORT | 1 | 1.000 | 1.600 | 8.000 | -42.000 |" in lines
@@ -130,3 +134,27 @@ def test_signal_quality_signs_shorts():
                          "fwd_60m_bps": [0.0, 0.0]})
     table = signal_quality(rows, 7)
     assert table[2] == ["7-10", 2, 10.0, 0.0, 0.0]      # the short's -10 bps move is a +10 bps gain
+
+
+def test_venue_section_counts_legs_spread_and_basis(tmp_path, cfg):
+    store = Store(tmp_path)
+    t = et("2026-11-25", "10:00")
+    store.archive_bars("GC=F", "2026-11-25", pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
+                                                          "low": 2000.0, "close": 2005.0, "volume": 1.0}))
+    for ts, mid in ((t + 3, 2000.0 * 58 * 0.99), (t + 63, 2010.0 * 58 * 0.99)):
+        store.append_quote("XAUTPHP", "2026-11-25", {"ts": ts, "bid": mid * 0.999, "ask": mid * 1.001, "fx_rate": 58.0})
+    for i, src in enumerate(["live/live", "live/model"]):
+        exit_ts = t + 1800 * (i + 1)
+        store.append_trade(TradeRecord(
+            trade_id=f"GC=F-20261125-C{i + 1}", symbol="GC=F", side="LONG", entry_decision_ts=exit_ts - 900,
+            entry_ts=exit_ts - 900, entry_fill=2000.0, qty=0.004, fx_rate=58.0, stop0=1994.0, tp=2012.0,
+            risk_per_unit=6.0, exit_ts=exit_ts, exit_fill=2000.0, exit_reason="TIME", gross_pnl_php=-1.0, fees_php=1.5,
+            net_pnl_php=-2.5, r_multiple=-0.1, net_r=-0.3, mfe_r=0.2, mae_r=-0.5, minutes_held=15.0, entry_score=7,
+            account="coins", venue_entry_php=114000.0, venue_exit_php=113900.0, venue_qty=0.0044, venue_src=src))
+    text, _ = build_report(store, cfg)
+    lines = text.splitlines()
+    assert "## Coins.ph: execution (XAUTPHP)" in text
+    for row in ("| trades | 2 |", "| legs live / model | 3 / 1 |", "| fee per side | 0.15% |",
+                "| mean fees per trade (PHP) | 1.500 |", "| quotes logged | 2 |", "| median spread (bp) | 20.000 |",
+                "| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -100.000 |"):
+        assert row in lines, row

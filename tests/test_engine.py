@@ -10,7 +10,8 @@ import pytest
 from signals import dashboard
 from signals.engine import Engine
 from signals.store import SIGNAL_COLUMNS, Store
-from tests.conftest import BASE_CFG, FIXTURES, FakeClock, FakeNotifier, FakeSource, et, fixture_bars, rising_daily
+from tests.conftest import (BASE_CFG, FIXTURES, FakeClock, FakeNotifier, FakeSource, FakeVenue, et, fixture_bars,
+                            rising_daily)
 
 DAY = "2026-11-25"
 SPY_BARS = fixture_bars("spy_7d.json")
@@ -290,3 +291,85 @@ def test_v1_state_migrates_on_warm_up(spy_cfg, tmp_path):
     assert saved["cursors"]["SPY"]["last_ts"] == 1796072340
     assert set(saved["accounts"]) == {"careful", "active"}
     assert saved["accounts"]["careful"]["SPY"]["day"] == DAY and saved["accounts"]["active"]["SPY"]["cash_php"] == 500
+
+
+# ----- Coins.ph account (GC=F only, priced from a fake Coins.ph book) -------------------------------------
+GC_BARS = fixture_bars("gc_7d.json")
+
+
+def gold_day(data_dir, accounts=None, venue_fails=None):
+    """The gold fixture day 08:10-13:50 ET, GC=F only; venue_fails None = no venue, else a FakeVenue."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["instruments"] = {"GC=F": cfg["instruments"]["GC=F"]}
+    if accounts is not None:
+        cfg["accounts"] = {name: cfg["accounts"][name] for name in accounts}
+    clock = FakeClock(et(DAY, "08:10") + 3)
+    source = FakeSource({"GC=F": GC_BARS}, {"GC=F": rising_daily(DAY)}, clock, lag_s=600)
+    venue = None if venue_fails is None else FakeVenue(GC_BARS, clock)
+    if venue is not None:
+        venue.fail = venue_fails
+    notifier = FakeNotifier()
+    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None, venue=venue)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "13:50"))
+    engine.finish()
+    return notifier, venue
+
+
+@pytest.fixture(scope="module")
+def gold_runs(tmp_path_factory):
+    """Same gold day three ways: without the Coins.ph account, with a working venue and with a failing one."""
+    runs = {}
+    for key, accounts, fails in (("none", ["careful", "active"], None), ("live", None, False), ("down", None, True)):
+        data_dir = tmp_path_factory.mktemp(f"gold_{key}")
+        runs[key] = (data_dir, *gold_day(data_dir, accounts, fails))
+    return runs
+
+
+def coins_trades(data_dir) -> pd.DataFrame:
+    trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+    return trades[trades["account"] == "coins"]
+
+
+def test_coins_trades_at_live_venue_prices(gold_runs):
+    data_dir, notifier, venue = gold_runs["live"]
+    coins = coins_trades(data_dir)
+    assert len(coins) >= 1 and coins["trade_id"].str.match(r"^GC=F-20261125-C\d+$").all()
+    assert (coins["side"] == "LONG").all() and (coins["venue_src"] == "live/live").all()
+    assert coins["net_pnl_php"].to_numpy() == pytest.approx((coins["gross_pnl_php"] - coins["fees_php"]).to_numpy())
+    legs = coins["venue_qty"] * (coins["venue_entry_php"] + coins["venue_exit_php"])
+    assert coins["fees_php"].to_numpy() == pytest.approx((0.0015 * legs).to_numpy(), rel=1e-3)
+    assert coins["gross_pnl_php"].to_numpy() == pytest.approx(
+        (coins["venue_qty"] * (coins["venue_exit_php"] - coins["venue_entry_php"])).to_numpy())
+    quotes = pd.read_csv(data_dir / "logs" / "quotes" / "XAUTPHP" / f"{DAY}.csv")
+    assert list(quotes.columns) == ["ts", "bid", "ask", "fx_rate"] and len(quotes) == venue.calls
+    assert quotes["ts"].diff().dropna().eq(60).all()                       # one quote per polling minute
+    assert any(text.startswith("**[COINS.PH] BUY (paper) GC=F**") and "Coins.ph XAUT/PHP: buy" in text
+               for text in notifier.alerts)
+    assert any("Coins.ph XAUT/PHP: sell at PHP" in text for text in notifier.alerts)
+    signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv")
+    order = signals.groupby("decision_ts")["account"].apply(list)
+    assert order.map(lambda names: names == ["careful", "active", "coins"]).all()
+
+
+def test_coins_cannot_change_careful_or_active(gold_runs):
+    def rows(data_dir):
+        trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+        signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv", dtype=str, keep_default_na=False)
+        keep = ["careful", "active"]
+        return (trades[trades["account"].isin(keep)].drop(columns=["venue_entry_php", "venue_exit_php", "venue_qty",
+                                                                    "venue_src"]).reset_index(drop=True),
+                signals[signals["account"].isin(keep)].reset_index(drop=True))
+    base_trades, base_signals = rows(gold_runs["none"][0])
+    assert len(base_trades) >= 1
+    for key in ("live", "down"):
+        trades, signals = rows(gold_runs[key][0])
+        assert trades.equals(base_trades) and signals.equals(base_signals), key
+
+
+def test_coins_venue_outage_uses_model_prices(gold_runs):
+    data_dir, _, venue = gold_runs["down"]
+    coins = coins_trades(data_dir)
+    assert venue.calls > 0 and len(coins) >= 1 and (coins["venue_src"] == "model/model").all()
+    assert not (data_dir / "logs" / "quotes").exists()
+    assert (data_dir / "reports" / "latest.md").exists()

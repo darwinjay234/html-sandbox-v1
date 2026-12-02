@@ -35,7 +35,9 @@ LEVEL_KEYS = ["sessions", "pivot_bars", "cluster_atr", "min_touches", "min_separ
 CHANNEL_KEYS = ["bars", "min_bars", "stdev_mult"]
 TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 ACCOUNT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-ACCOUNT_KEYS = {"label", "id_tag", "strategy", "risk", "paper"}
+ACCOUNT_KEYS = {"label", "id_tag", "symbols", "execution", "strategy", "risk", "paper"}
+EXECUTION_KEYS = {"venue", "symbol", "fallback_spread_bps"}
+VENUES = {"coins_ph"}
 SIDES = {"LONG", "SHORT"}
 # Account-only strategy settings; these defaults are the Careful rules (long only, regime gated).
 STRATEGY_EXTRAS = {"sides": ["LONG"], "regime_gate": True, "range_break_gate": False, "entry_score_schedule": None,
@@ -65,13 +67,19 @@ def _positive(value, where: str) -> None:
 
 
 def resolve_accounts(cfg: dict) -> dict:
-    """{name: {name, label, id_tag, strategy, risk, paper}}: each account's overrides on top of the top-level sections."""
+    """{name: {name, label, id_tag, symbols, execution, strategy, risk, paper}}: overrides on the top-level sections.
+
+    symbols keeps instrument order and drops listed symbols that are not instruments (an account can end up with
+    none, e.g. a SPY-only config, and is then inactive).
+    """
     raw = cfg.get("accounts") or {"careful": {}}
     accounts = {}
     for name, spec in raw.items():
         spec = spec or {}
         accounts[name] = {
             "name": name, "label": str(spec.get("label", name.capitalize())), "id_tag": str(spec.get("id_tag") or ""),
+            "symbols": [s for s in cfg["instruments"] if s in (spec.get("symbols") or cfg["instruments"])],
+            "execution": spec.get("execution"),
             "strategy": {**STRATEGY_EXTRAS, **cfg["strategy"], **(spec.get("strategy") or {})},
             "risk": {**cfg["risk"], **(spec.get("risk") or {})},
             "paper": {**cfg["paper"], **(spec.get("paper") or {})},
@@ -79,8 +87,8 @@ def resolve_accounts(cfg: dict) -> dict:
     return accounts
 
 
-def _check_accounts(raw) -> None:
-    """Names, allowed keys and unique trade id tags of the `accounts` section."""
+def _check_accounts(raw, instruments: dict) -> None:
+    """Names, allowed keys, symbols and unique trade id tags of the `accounts` section."""
     if not isinstance(raw, dict) or not raw:
         raise ValueError("config accounts must be a non-empty mapping")
     tags = []
@@ -95,6 +103,11 @@ def _check_accounts(raw) -> None:
             unknown = set(override) - allowed if isinstance(override, dict) else {"(not a mapping)"}
             if unknown:
                 raise ValueError(f"config accounts.{name}.{section} has unknown keys: {', '.join(sorted(unknown))}")
+        if "symbols" in spec:
+            symbols = spec["symbols"]
+            if (not isinstance(symbols, list) or not symbols or len(set(symbols)) != len(symbols)
+                    or not set(symbols) <= set(instruments)):
+                raise ValueError(f"config accounts.{name}.symbols must be a non-empty list of unique instruments")
         tags.append(str(spec.get("id_tag") or ""))
     if len(set(tags)) != len(tags):
         raise ValueError("config accounts: id_tag must be unique per account")
@@ -122,6 +135,27 @@ def _check_strategy(strat: dict, where: str) -> None:
         raise ValueError(f"config {where}.strategy.max_losses_per_day must be null or >= 1")
     if strat["time_stop_min"] is not None:
         _positive(strat["time_stop_min"], f"{where}.strategy.time_stop_min")
+
+
+def _check_execution(account: dict, where: str) -> None:
+    """execution: null, or a venue that prices one long-only symbol (spot: no shorting)."""
+    execution = account["execution"]
+    if execution is None:
+        return
+    if not isinstance(execution, dict) or set(execution) != EXECUTION_KEYS:
+        raise ValueError(f"config {where}.execution needs exactly: {', '.join(sorted(EXECUTION_KEYS))}")
+    if execution["venue"] not in VENUES:
+        raise ValueError(f"config {where}.execution.venue must be one of: {', '.join(sorted(VENUES))}")
+    if not isinstance(execution["symbol"], str) or not execution["symbol"]:
+        raise ValueError(f"config {where}.execution.symbol must be a non-empty string")
+    spread = execution["fallback_spread_bps"]
+    if not isinstance(spread, (int, float)) or spread < 0:
+        raise ValueError(f"config {where}.execution.fallback_spread_bps must be a number >= 0")
+    # Zero symbols means the instruments were narrowed (e.g. SPY only): the account is simply inactive.
+    if len(account["symbols"]) > 1:
+        raise ValueError(f"config {where}.execution: an account with execution trades exactly one symbol")
+    if account["strategy"]["sides"] != ["LONG"]:
+        raise ValueError(f"config {where}.execution: spot execution is long only (sides: [LONG])")
 
 
 def _check_risk(risk: dict, where: str) -> None:
@@ -175,13 +209,14 @@ def validate_config(cfg: dict) -> None:
     _positive(cfg["regime"]["sma_period"], "regime.sma_period")
 
     _require(cfg["strategy"]["weights"], WEIGHT_KEYS, "strategy.weights")
-    _check_accounts(cfg.get("accounts") or {"careful": {}})
+    _check_accounts(cfg.get("accounts") or {"careful": {}}, cfg["instruments"])
 
     for account in resolve_accounts(cfg).values():
         where = f"accounts.{account['name']}"
         _check_strategy(account["strategy"], where)
         _check_risk(account["risk"], where)
         _check_paper(account["paper"], where)
+        _check_execution(account, where)
 
     _positive(cfg["schedule"]["max_runtime_min"], "schedule.max_runtime_min")
     if cfg["notify"]["max_chars"] > 2000:

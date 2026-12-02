@@ -39,6 +39,10 @@ class TradeRecord:
     account: str = "careful"
     entry_threshold: int | None = None
     regime_on: bool | None = None
+    venue_entry_php: float | None = None    # execution venue (Coins.ph) ask paid at entry, PHP per unit
+    venue_exit_php: float | None = None     # venue bid received at exit
+    venue_qty: float | None = None          # venue units held (XAUT)
+    venue_src: str | None = None            # "<entry>/<exit>" price source: live or model
 
 
 TRADE_COLUMNS = [field.name for field in fields(TradeRecord)]

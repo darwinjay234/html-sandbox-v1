@@ -94,6 +94,34 @@ def test_short_and_cover_messages(cfg):
     assert careful.startswith("**[CAREFUL] SELL (paper)") and "min fee" not in careful
 
 
+def test_coins_venue_lines(cfg):
+    pos = {"entry_fill": 2000.0, "stop0": 1994.0, "tp": 2012.0, "risk_per_unit": 6.0, "qty": 0.0043, "fx_rate": 58.0,
+           "entry_fee": 0.75, "venue": {"entry_php": 114000.0, "mid": 113900.0, "raw": 1999.0, "qty": 0.004379,
+                                        "src": "live"}}
+    features = {"bar_ts": 1795640100, "regime_on": True, "regime_close": 690.0, "sma200": 600.0, "pct_vs_sma": 15.0}
+    parts = dict.fromkeys(cfg["strategy"]["weights"], 1)
+    text = format_entry("Coins.ph", "GC=F", pos, features, {"score": 7, "parts": parts, "threshold": 7},
+                        weights=cfg["strategy"]["weights"], lag_s=600, lag_note="", entries_today=1, max_entries=2,
+                        atr_mult=1.5)
+    assert text.startswith("**[COINS.PH] BUY (paper) GC=F**")
+    assert ("Coins.ph XAUT/PHP: buy 0.004379 XAUT at PHP 114,000.0 (ask, live) | stop ≈ PHP 113,658, "
+            "target ≈ PHP 114,684") in text
+    no_target = format_entry("Coins.ph", "GC=F", {**pos, "tp": None}, features, {"score": 7, "parts": parts},
+                             weights=cfg["strategy"]["weights"], lag_s=600, lag_note="", entries_today=1,
+                             max_entries=2, atr_mult=1.5)
+    assert "target ≈ none" in no_target
+    trade = TradeRecord(trade_id="GC=F-20261125-C1", symbol="GC=F", side="LONG", entry_decision_ts=0, entry_ts=0,
+                        entry_fill=2000.0, qty=0.0043, fx_rate=58.0, stop0=1994.0, tp=2012.0, risk_per_unit=6.0,
+                        exit_ts=1795640100, exit_fill=2010.0, exit_reason="TP", gross_pnl_php=1.0, fees_php=1.5,
+                        net_pnl_php=-0.5, r_multiple=0.7, net_r=-0.3, mfe_r=2.0, mae_r=-0.2, minutes_held=30,
+                        entry_score=7, account="coins", venue_entry_php=114000.0, venue_exit_php=114230.5,
+                        venue_qty=0.004379, venue_src="live/model")
+    exit_text = format_exit("Coins.ph", trade, 499.5, {"n": 1, "win_rate": 0.0, "expectancy_php": -0.5},
+                            min_fee_scenario_php=25)
+    assert "Coins.ph XAUT/PHP: sell at PHP 114,230.5 (bid) | bought at PHP 114,000.0 | prices live/model" in exit_text
+    assert "min fee" not in exit_text
+
+
 def test_error_message_links_job(monkeypatch):
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
@@ -131,13 +159,20 @@ def test_config_validation(cfg):
 
 def test_resolve_accounts_merges_overrides(cfg):
     accounts = resolve_accounts(cfg)
-    assert list(accounts) == ["careful", "active"]
-    careful, active = accounts["careful"], accounts["active"]
+    assert list(accounts) == ["careful", "active", "coins"]
+    careful, active, coins = accounts["careful"], accounts["active"], accounts["coins"]
     assert careful["strategy"]["sides"] == ["LONG"] and careful["strategy"]["regime_gate"] is True
     assert careful["risk"] == cfg["risk"] and careful["id_tag"] == ""
     assert active["strategy"]["sides"] == ["LONG", "SHORT"] and active["strategy"]["buy_score"] == 7
     assert active["risk"]["min_risk_bps"] == 20 and active["risk"]["atr_mult"] == cfg["risk"]["atr_mult"]
     assert active["paper"]["min_fee_php"] == 0 and active["paper"]["fill_timeout_min"] == 3
+    assert careful["symbols"] == active["symbols"] == ["SPY", "GC=F"] and careful["execution"] is None
+    assert coins["symbols"] == ["GC=F"] and coins["id_tag"] == "C" and coins["label"] == "Coins.ph"
+    assert coins["execution"] == {"venue": "coins_ph", "symbol": "XAUTPHP", "fallback_spread_bps": 20}
+    assert coins["strategy"]["sides"] == ["LONG"] and coins["strategy"]["regime_gate"] is False
+    assert coins["paper"]["fee_rate"] == 0.0015 and coins["paper"]["starting_equity_php_per_symbol"] == 500
+    spy_only = dict(cfg, instruments={"SPY": cfg["instruments"]["SPY"]})
+    assert resolve_accounts(spy_only)["coins"]["symbols"] == []          # inactive in a SPY-only test config
     assert "accounts" in cfg and "resolved" not in cfg                     # nothing stored back in cfg
     no_accounts = {key: value for key, value in cfg.items() if key != "accounts"}
     validate_config(no_accounts)
@@ -157,6 +192,13 @@ def test_resolve_accounts_merges_overrides(cfg):
     (lambda a: a["active"]["strategy"].update(time_stop_min=0), "time_stop_min"),
     (lambda a: a.update(Bad={}), "name"),
     (lambda a: a["active"]["risk"].update(atr_mult=-1), "atr_mult"),
+    (lambda a: a["coins"].update(symbols=["XAU"]), "symbols"),
+    (lambda a: a["coins"].update(symbols=[]), "symbols"),
+    (lambda a: a["coins"]["execution"].update(venue="binance"), "venue"),
+    (lambda a: a["coins"]["execution"].update(leverage=2), "execution"),
+    (lambda a: a["coins"]["execution"].update(fallback_spread_bps=-1), "fallback_spread_bps"),
+    (lambda a: a["coins"]["strategy"].update(sides=["LONG", "SHORT"]), "long only"),
+    (lambda a: a["coins"].update(symbols=["SPY", "GC=F"]), "exactly one symbol"),
 ])
 def test_account_validation(cfg, change, match):
     bad = copy.deepcopy(cfg)
