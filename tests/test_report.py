@@ -2,7 +2,8 @@ import pandas as pd
 import pytest
 
 from signals.paper import TradeRecord
-from signals.report import build_report, prepare_trades, running_stats, signal_quality, trade_stats, write_report
+from signals.report import (build_report, prepare_trades, running_stats, signal_quality, summary_frame, trade_stats,
+                            write_report)
 from signals.store import Store
 from tests.conftest import et
 
@@ -94,7 +95,7 @@ def test_signal_quality_forward_returns(tmp_path, cfg):
     # Decision 10:05 ET: base close at 10:04 = 100.04, +15m close at 10:19 = 100.19 -> ~15 bps.
     line = next(row for row in text.splitlines() if row.startswith("| S>=7 but gate failed"))
     assert "| 1 | 14.994 |" in line
-    assert "| 2026-11-25 | SPY | 1.190 | 0.000 | 0.000 | n/a |" in text  # buy & hold 100.00 -> 101.19; no SPY at Coins
+    assert "| 2026-11-25 | SPY | 1.190 | 0.000 | 0.000 | 0.000 |" in text  # buy & hold 100.00 -> 101.19 (Coins.ph SPY simulated)
     assert "| day | symbol | buy&hold % | Careful net PHP | Active net PHP | Coins.ph net PHP |" in text
 
 
@@ -119,7 +120,8 @@ def test_comparison_and_active_breakdowns(tmp_path, cfg):
     assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 | 0 |"
     assert next(line for line in lines if line.startswith("| total PHP |")) == \
         "| total PHP | 0.000 | 6.000 | -94.000 | n/a |"
-    assert "Coins.ph: live order-book prices when the alert fires" in text
+    assert "Coins.ph XAU: live order-book prices when the alert fires" in text
+    assert "Coins.ph other symbols (SPY) are simulated: instrument spread/slippage + fee 0.15%/side." in text
     for title in ("## Active: by side", "## Active: by entry threshold", "## Active: by regime alignment"):
         assert title in text
     assert "| SHORT | 1 | 1.000 | 1.600 | 8.000 | -42.000 |" in lines
@@ -139,14 +141,14 @@ def test_signal_quality_signs_shorts():
 def test_venue_section_counts_legs_spread_and_basis(tmp_path, cfg):
     store = Store(tmp_path)
     t = et("2026-11-25", "10:00")
-    store.archive_bars("GC=F", "2026-11-25", pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
+    store.archive_bars("XAU", "2026-11-25", pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
                                                           "low": 2000.0, "close": 2005.0, "volume": 1.0}))
     for ts, mid in ((t + 3, 2000.0 * 58 * 0.99), (t + 63, 2010.0 * 58 * 0.99)):
         store.append_quote("XAUTPHP", "2026-11-25", {"ts": ts, "bid": mid * 0.999, "ask": mid * 1.001, "fx_rate": 58.0})
     for i, src in enumerate(["live/live", "live/model"]):
         exit_ts = t + 1800 * (i + 1)
         store.append_trade(TradeRecord(
-            trade_id=f"GC=F-20261125-C{i + 1}", symbol="GC=F", side="LONG", entry_decision_ts=exit_ts - 900,
+            trade_id=f"XAU-20261125-C{i + 1}", symbol="XAU", side="LONG", entry_decision_ts=exit_ts - 900,
             entry_ts=exit_ts - 900, entry_fill=2000.0, qty=0.004, fx_rate=58.0, stop0=1994.0, tp=2012.0,
             risk_per_unit=6.0, exit_ts=exit_ts, exit_fill=2000.0, exit_reason="TIME", gross_pnl_php=-1.0, fees_php=1.5,
             net_pnl_php=-2.5, r_multiple=-0.1, net_r=-0.3, mfe_r=0.2, mae_r=-0.5, minutes_held=15.0, entry_score=7,
@@ -156,5 +158,14 @@ def test_venue_section_counts_legs_spread_and_basis(tmp_path, cfg):
     assert "## Coins.ph: execution (XAUTPHP)" in text
     for row in ("| trades | 2 |", "| legs live / model | 3 / 1 |", "| fee per side | 0.15% |",
                 "| mean fees per trade (PHP) | 1.500 |", "| quotes logged | 2 |", "| median spread (bp) | 20.000 |",
-                "| median Coins.ph ÷ USD/PHP vs GC=F (bp) | -100.000 |"):
+                "| median Coins.ph ÷ USD/PHP vs XAU (bp) | -100.000 |"):
         assert row in lines, row
+
+
+def test_summary_counts_only_the_accounts_current_symbols():
+    trades = prepare_trades(pd.DataFrame([
+        {"trade_id": "GC=F-20261202-C1", "symbol": "GC=F", "account": "coins", "side": "LONG", "entry_ts":
+         "2026-12-02T15:00:00Z", "exit_ts": "2026-12-02T15:30:00Z", "gross_pnl_php": 5.0, "net_pnl_php": 4.0,
+         "r_multiple": 0.5, "net_r": 0.4, "qty": 0.004, "risk_per_unit": 6.0, "fx_rate": 58.0}]), 25.0)
+    summary = summary_frame(trades, ["SPY", "GC=F", "XAU"], {"coins": 500.0}, {"coins": ["SPY", "XAU"]})
+    assert summary[(summary["scope"] == "all") & (summary["basis"] == "net")]["n"].tolist() == [0]

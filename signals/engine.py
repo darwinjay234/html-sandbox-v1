@@ -43,8 +43,9 @@ def _round(value):
 
 class Engine:
     def __init__(self, cfg: dict, source, store, notifier, clock=time.time, checkpoint=git_checkpoint,
-                 announce: bool = True, mode: str = "session", venue=None, news=None) -> None:
+                 announce: bool = True, mode: str = "session", venue=None, news=None, sources=None) -> None:
         self.cfg, self.source, self.store, self.notifier, self.clock = cfg, source, store, notifier, clock
+        self.sources = sources or {}        # {symbol: its own source} (XAU: Twelve Data), else `source`
         self.checkpoint, self.announce, self.mode = checkpoint, announce, mode
         self.symbols = list(cfg["instruments"])
         self.accounts = resolve_accounts(cfg)
@@ -56,15 +57,17 @@ class Engine:
         self.news = news                    # news feed client (signals/news.py), None = no news windows
         self.news_windows: list = []
         self.news_source: str | None = None
-        # Venue symbol (XAUTPHP) -> the instrument it prices (GC=F).
-        self.venue_symbols = {acc["execution"]["symbol"]: symbol for acc in self.accounts.values()
-                              if acc["execution"] for symbol in acc["symbols"]}
+        # Venue symbol (XAUTPHP) -> the instrument it prices (XAU); the account's other symbols are simulated.
+        self.venue_symbols = {ex["symbol"]: ex["instrument"] for acc in self.accounts.values()
+                              if (ex := acc["execution"]) and ex["instrument"] in acc["symbols"]}
         self.quotes: dict[str, dict] = {}
         self.bars = {symbol: empty_bars() for symbol in self.symbols}
         self.data_time: dict[str, int | None] = dict.fromkeys(self.symbols)
         self.regimes = dict.fromkeys(self.symbols, OFF)
         self.stale = dict.fromkeys(self.symbols, False)
         self.last_stale_alert: dict[str, float | None] = dict.fromkeys(self.symbols)
+        self.feed: dict[str, str | None] = dict.fromkeys(self.symbols)          # source of the last batch
+        self.last_backup_alert: dict[str, float | None] = dict.fromkeys(self.symbols)
         self.last_eval: dict[tuple, tuple | None] = dict.fromkeys(pairs)    # (account, symbol) -> (features, out)
         self.max_lag = dict.fromkeys(self.symbols, 0.0)
         self.trades_today: dict[tuple, list] = {pair: [] for pair in pairs}
@@ -91,6 +94,7 @@ class Engine:
         cash = {name: acc["paper"]["starting_equity_php_per_symbol"] for name, acc in self.accounts.items()}
         symbols_of = {name: acc["symbols"] for name, acc in self.accounts.items()}
         self.state = self.store.load_state(self.symbols, cash, symbols_of)
+        self._check_unmanaged()
         self.fx = self._fetch_fx()
         for symbol in self.symbols:
             for name in self.symbol_accounts[symbol]:
@@ -98,7 +102,7 @@ class Engine:
                 if st["day"] != self.today.isoformat():
                     st.update(day=self.today.isoformat(), entries_today=0, losses_today=0)
             try:
-                daily = self.source.fetch_daily(self._source_symbol(symbol), self.cfg["data"]["daily_range"])
+                daily = self._src(symbol).fetch_daily(self._source_symbol(symbol), self.cfg["data"]["daily_range"])
                 self.regimes[symbol] = daily_regime(daily, self.today, self.cfg["regime"]["sma_period"],
                                                     self.cfg["regime"]["band_pct"])
             except Exception as exc:  # noqa: BLE001 - any source failure keeps the regime OFF (fail safe)
@@ -142,8 +146,21 @@ class Engine:
     def _ledger(self, name: str, symbol: str) -> dict:
         return self.state["accounts"][name][symbol]
 
+    def _src(self, symbol: str):
+        return self.sources.get(symbol, self.source)
+
     def _source_symbol(self, symbol: str) -> str:
-        return self.cfg["instruments"][symbol]["source_symbols"][self.source.name]
+        return self.cfg["instruments"][symbol]["source_symbols"][self._src(symbol).name]
+
+    def _check_unmanaged(self) -> None:
+        """Alert once if a ledger this config no longer trades (e.g. Coins.ph GC=F) holds a position or order."""
+        orphans = [f"{name} {symbol}" for name, ledgers in self.state["accounts"].items()
+                   for symbol, st in ledgers.items()
+                   if symbol not in self.accounts.get(name, {}).get("symbols", [])
+                   and (st.get("position") or st.get("pending"))]
+        if orphans:
+            self.notifier.alert(notify.format_error(f"open position or order not managed by this config: "
+                                                    f"{', '.join(orphans)}"))
 
     def _fetch_fx(self) -> float | None:
         try:
@@ -166,11 +183,12 @@ class Engine:
         bars = self.bars[symbol]
         start = None if warm or bars.empty else int(bars["ts"].iloc[-1]) - self.cfg["data"]["poll_overlap_min"] * 60
         try:
-            batch = self.source.fetch_1m(self._source_symbol(symbol), start)
+            batch = self._src(symbol).fetch_1m(self._source_symbol(symbol), start)
         except Exception as exc:  # noqa: BLE001 - network/HTTP/schema errors all mean "stale"
             self.counts["fetch_errors"] += 1
             self._mark_stale(symbol, now, str(exc))
             return
+        self._note_feed(symbol, batch.source, now)
         merged = merge_bars(bars, batch.bars)
         self.bars[symbol] = merged.loc[merged["ts"] >= self.keep_from].reset_index(drop=True)
         self.data_time[symbol] = max(self.data_time[symbol] or 0, batch.data_time)
@@ -185,6 +203,20 @@ class Engine:
                 self.stale[symbol] = False
                 LOGGER.info("%s data is fresh again.", symbol)
         self.process_new_bars(symbol)
+
+    def _note_feed(self, symbol: str, feed: str, now: float) -> None:
+        """Alert (throttled) on a switch to the backup source, log the switch back."""
+        old, primary = self.feed[symbol], self._src(symbol).name
+        self.feed[symbol] = feed
+        if old is None or old == feed:
+            return
+        text = notify.format_feed(symbol, feed, primary, now)
+        last = self.last_backup_alert[symbol]
+        if feed != primary and (last is None or now - last >= self.cfg["data"]["stale_alert_every_min"] * 60):
+            self.last_backup_alert[symbol] = now
+            self.notifier.alert(text)
+        else:
+            self.notifier.log(text)
 
     def _fetch_quotes(self, now: float) -> None:
         """One venue quote per venue symbol while its instrument is polled; cached for fills and logged."""
@@ -279,8 +311,8 @@ class Engine:
                    data_lag_s=round(now - decision_ts), score=out["score"],
                    parts=";".join(f"{k}:{v}" for k, v in out["parts"].items()),
                    failed_gates=";".join(out["failed_gates"]), action=out["action"], bias=out["bias"],
-                   source=self.source.name, account=name, side=out["side"], score_long=out["scores"]["LONG"],
-                   score_short=out["scores"]["SHORT"], threshold=out["threshold"])
+                   source=self.feed[symbol] or self._src(symbol).name, account=name, side=out["side"],
+                   score_long=out["scores"]["LONG"], score_short=out["scores"]["SHORT"], threshold=out["threshold"])
         self.store.append_signal(row)
 
     def _on_bar(self, name: str, symbol: str, bar: dict) -> None:
@@ -319,10 +351,13 @@ class Engine:
             return
         ts, side = int(bar["ts"]), ENTRY_SIDE[action]
         trade_id = f"{symbol}-{fmt_et(ts, '%Y%m%d')}-{acc['id_tag']}{st['trade_seq'] + 1}"
-        costs, fill = inst["costs"], None
-        if acc["execution"]:
+        costs, fill, note, execution = inst["costs"], None, "", acc["execution"]
+        if execution and execution["instrument"] == symbol:
             fill = self._venue_fill(name, symbol, "BUY", ts, float(bar["open"]))
             costs = {"spread_bps": fill["spread_bps"], "slippage_bps": 0.0}
+        elif execution:  # e.g. SPY on Coins.ph: no market there, so the instrument's cost model + the account fee
+            note = (f"Simulated {acc['label']} fill: no {symbol} market on {acc['label']} ({symbol} spread model "
+                    f"+ fee {acc['paper']['fee_rate'] * 100:g}%/side)")
         pos = open_position(side, st["cash_php"], bar["open"], self.fx, pending["atr"], ts, pending["decision_ts"],
                             symbol=symbol, trade_id=trade_id, score=pending["score"], costs=costs,
                             risk=acc["risk"], paper=acc["paper"], flatten_at=window.flatten_at,
@@ -345,7 +380,7 @@ class Engine:
         self.notifier.alert(notify.format_entry(
             acc["label"], symbol, pos, pending["features"], decision, weights=strat["weights"],
             lag_s=pending["lag_s"], lag_note=inst.get("lag_note", ""), entries_today=st["entries_today"],
-            max_entries=strat["max_entries_per_day"], atr_mult=acc["risk"]["atr_mult"]))
+            max_entries=strat["max_entries_per_day"], atr_mult=acc["risk"]["atr_mult"], note=note))
         self._checkpoint(f"Paper {acc['label']} {action} {symbol}")
 
     def _close(self, name: str, symbol: str, raw_exit: float, ts: int, reason: str) -> None:
@@ -460,10 +495,16 @@ class Engine:
             symbols[symbol] = {
                 "close": f"{evaluation[0]['close']:,.2f}" if evaluation else "n/a",
                 "lag": f"{now - data_time:.0f}s" if data_time else "n/a",
-                "status": "STALE" if self.stale[symbol] else "ok",
+                "status": self._status(symbol),
                 "accounts": self._accounts_info(symbol),
             }
         return {"time": fmt_et(now), "symbols": symbols}
+
+    def _status(self, symbol: str) -> str:
+        feed = self.feed[symbol]
+        if self.stale[symbol]:
+            return "STALE"
+        return "ok" if feed in (None, self._src(symbol).name) else f"ok via {feed}"
 
     def _end_info(self) -> dict:
         symbols = {symbol: {"accounts": self._accounts_info(symbol)} for symbol in self.symbols}

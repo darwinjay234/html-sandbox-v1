@@ -12,10 +12,18 @@ data:
   poll_overlap_min: 15                 # each minute: period1 = last bar ts - 15 min
   fx_symbol: PHP=X                     # USD/PHP, fetched once at session start
   stale_alert_every_min: 30
+  twelvedata:                          # Twelve Data REST (free Basic: 8 credits/min, 800/day); off without the key
+    api_key_env: TWELVEDATA_API_KEY    # GitHub secret name; the key is sent as a header, never in URLs
+    base_url: https://api.twelvedata.com
+    warmup_days: 3                     # XAU warm-up: 1m bars from UTC midnight 3 days ago, 1 request (max 5000 bars)
+  backup:                              # a failed Yahoo 1m poll is answered once by the instrument's other source
+    min_overlap_bars: 10               # minutes both sources must share to measure their price gap
+    max_gap_pct: 2.0                   # a bigger gap means a wrong symbol: backup refused (STALE as before)
+    max_twelvedata_calls: 450          # no backup call after 450 Twelve Data requests in a job (XAU keeps ~322/day)
 
 instruments:
   SPY:
-    source_symbols: {yahoo: SPY}
+    source_symbols: {yahoo: SPY, twelvedata: SPY}
     calendar: XNYS
     window:
       start: session                   # XNYS open (09:30 ET)
@@ -28,7 +36,7 @@ instruments:
     max_data_lag_min: 3
     lag_note: ""
   GC=F:
-    source_symbols: {yahoo: GC=F}
+    source_symbols: {yahoo: GC=F, twelvedata: XAU/USD}   # backup: spot gold, shifted by the measured futures premium
     calendar: CMES
     window:
       start: "08:20"                   # fixed ET times, intersected with the CMES session
@@ -40,6 +48,15 @@ instruments:
     costs: {spread_bps: 5, slippage_bps: 2}
     max_data_lag_min: 15
     lag_note: "≈10 min delayed"
+  XAU:                                 # spot gold, live (Twelve Data); Coins.ph decides on it
+    source: twelvedata                 # primary; Yahoo GC=F (price-shifted, ~10 min late) is its backup
+    source_symbols: {twelvedata: XAU/USD, yahoo: GC=F}
+    calendar: CMES                     # same window as GC=F so the two compare minute for minute
+    window: {start: "08:20", end: "13:30", entry_delay_min: 15, entry_cutoff_min: 30, flatten_min: 10}
+    h1_offset_min: 20
+    costs: {spread_bps: 5, slippage_bps: 2}
+    max_data_lag_min: 3
+    lag_note: "live spot"
 
 regime:
   sma_period: 200
@@ -100,10 +117,11 @@ paper:
 # Paper accounts traded side by side on the same bars. The top-level strategy/risk/paper sections are the
 # Careful account; every other account lists only the settings it changes (shallow merge per section).
 accounts:
-  careful: {label: Careful, id_tag: "", strategy: {news_blackout: true}}
+  careful: {label: Careful, id_tag: "", symbols: [SPY, GC=F], strategy: {news_blackout: true}}
   active:
     label: Active
     id_tag: A                          # trade ids SPY-20261125-A1
+    symbols: [SPY, GC=F]
     strategy:
       sides: [LONG, SHORT]
       regime_gate: false               # daily regime is shown but does not block entries
@@ -117,11 +135,12 @@ accounts:
     paper: {min_fee_php: 0}
   coins:
     label: Coins.ph
-    id_tag: C                          # trade ids GC=F-20261202-C1
-    symbols: [GC=F]                    # Coins.ph lists gold (XAUT) but no SPY
+    id_tag: C                          # trade ids XAU-20261202-C1
+    symbols: [SPY, XAU]                # SPY is simulated: Coins.ph has no SPY market
     execution:                         # P/L from Coins.ph's public XAUT/PHP order book (no API key)
       venue: coins_ph
       symbol: XAUTPHP                  # Tether Gold in PHP, 1 XAUT = 1 troy oz
+      instrument: XAU                  # the one symbol priced on Coins.ph; other symbols get model fills + fee
       fallback_spread_bps: 20          # "model" fills only (no live quote); measured ~20 bp 2026-12-02
     strategy:                          # Active's rules, long only (spot: no shorting, no leverage); keep in sync
                                        # except news_blackout, which differs on purpose (with/without news)

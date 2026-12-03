@@ -140,8 +140,9 @@ def regime_line(features: dict) -> str:
 
 
 def format_entry(label: str, symbol: str, pos: dict, features: dict, decision: dict, *, weights: dict,
-                 lag_s: float, lag_note: str, entries_today: int, max_entries: int, atr_mult: float) -> str:
-    """BUY (long) or SHORT alert; decision: score, parts, side, threshold, regime_gate."""
+                 lag_s: float, lag_note: str, entries_today: int, max_entries: int, atr_mult: float,
+                 note: str = "") -> str:
+    """BUY (long) or SHORT alert; decision: score, parts, side, threshold, regime_gate; note: an extra line."""
     side = decision.get("side", "LONG")
     action = "BUY" if side == "LONG" else "SHORT"
     fill, stop, tp = pos["entry_fill"], pos["stop0"], pos["tp"]
@@ -164,6 +165,8 @@ def format_entry(label: str, symbol: str, pos: dict, features: dict, decision: d
         venue_tp = f"PHP {tp * k:,.0f}" if tp is not None else "none"
         lines.append(f"Coins.ph XAUT/PHP: buy {venue['qty']:.6f} XAUT at PHP {venue['entry_php']:,.1f} "
                      f"(ask, {venue['src']}) | stop ≈ PHP {stop * k:,.0f}, target ≈ {venue_tp}")
+    if note:
+        lines.append(note)
     lines += [
         regime,
         f"Qty {pos['qty']:.6f} | FX {pos['fx_rate']:.3f} | Fee {_money(pos['entry_fee'])} | "
@@ -201,6 +204,16 @@ def format_exit(label: str, trade, equity_php: float, stats: dict, min_fee_scena
 def format_stale(symbol: str, error: str, now: float) -> str:
     return (f"**STALE {symbol}** at {fmt_et(now)} ET - no new entries until data returns "
             f"(exits are applied on arrival). {error}")
+
+
+def format_feed(symbol: str, source: str, primary: str, now: float) -> str:
+    """Switch to the backup source, or back to the primary."""
+    names = {"yahoo": "Yahoo", "twelvedata": "Twelve Data"}
+    new, main = names.get(source, source), names.get(primary, primary)
+    if source == primary:
+        return f"{symbol}: back on {main} at {fmt_et(now)} ET (backup minutes re-downloaded)."
+    return (f"**BACKUP {symbol}** at {fmt_et(now)} ET - {main} failed; using {new} bars (price-matched; volume may "
+            f"be missing) until {main} answers (new entries only while the backup data is fresh).")
 
 
 def format_error(message: str) -> str:

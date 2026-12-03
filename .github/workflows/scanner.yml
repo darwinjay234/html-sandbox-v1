@@ -51,6 +51,7 @@ jobs:
         DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
         DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
         LOG_CATEGORY_ID: ${{ secrets.LOG_CATEGORY_ID }}
+        TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
         PERSIST_GIT: '1'
       run: python run_session.py --mode "${{ inputs.mode || 'session' }}" --max-runtime-min 340 --data-dir _data
 

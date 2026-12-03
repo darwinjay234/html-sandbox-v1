@@ -14,7 +14,7 @@ from tests.test_report import active_trades, known_trades
 
 DAY = "2026-11-25"
 STARTS = {"careful": 500.0, "active": 500.0, "coins": 500.0}
-SYMBOLS_OF = {"careful": ["SPY", "GC=F"], "active": ["SPY", "GC=F"], "coins": ["GC=F"]}
+SYMBOLS_OF = {"careful": ["SPY", "GC=F"], "active": ["SPY", "GC=F"], "coins": ["SPY", "XAU"]}
 
 
 def strict(path):
@@ -199,12 +199,13 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
         [("careful", "Careful", "", ["LONG"]), ("active", "Active", "A", ["LONG", "SHORT"]),
          ("coins", "Coins.ph", "C", ["LONG"])]
     assert manifest["accounts"][1]["entry_scores"] == [7, 6] and manifest["accounts"][1]["max_losses_per_day"] == 1
-    assert set(spy["status"]) == {"careful", "active"} and "venue" not in spy
-    assert set(manifest["symbols"]["GC=F"]["status"]) == {"careful", "active", "coins"}
-    assert manifest["symbols"]["GC=F"]["venue"] is None                  # no quotes logged yet
+    assert set(spy["status"]) == {"careful", "active", "coins"} and "venue" not in spy   # Coins.ph SPY: simulated
+    assert set(manifest["symbols"]["GC=F"]["status"]) == {"careful", "active"} and "venue" not in spy
+    assert set(manifest["symbols"]["XAU"]["status"]) == {"coins"}
+    assert manifest["symbols"]["XAU"]["venue"] is None                   # no quotes logged yet
     coins = manifest["accounts"][2]
-    assert coins["symbols"] == ["GC=F"] and coins["fee_rate"] == 0.0015 and coins["start_php"] == 500
-    assert coins["venue"] == {"venue": "coins_ph", "name": "Coins.ph", "symbol": "XAUTPHP"}
+    assert coins["symbols"] == ["SPY", "XAU"] and coins["fee_rate"] == 0.0015 and coins["start_php"] == 500
+    assert coins["venue"] == {"venue": "coins_ph", "name": "Coins.ph", "symbol": "XAUTPHP", "instrument": "XAU"}
     assert manifest["accounts"][0]["venue"] is None
     assert {t["account"] for t in manifest["recent_trades"]} == {"careful", "active"}
 
@@ -248,12 +249,12 @@ def test_cli_rebuild(tmp_path):
 def test_manifest_venue_block_from_quotes(tmp_path, cfg):
     store = Store(tmp_path)
     t = et(DAY, "10:00")
-    store.archive_bars("GC=F", DAY, pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
-                                                 "low": 2000.0, "close": 2005.0, "volume": 1.0}))
+    store.archive_bars("XAU", DAY, pd.DataFrame({"ts": [t, t + 60], "open": [2000.0, 2010.0], "high": 2010.0,
+                                                "low": 2000.0, "close": 2005.0, "volume": 1.0}))
     for ts, usd in ((t + 3, 2000.0 * 0.99), (t + 63, 2010.0 * 0.995)):
         mid = usd * 58.0
         store.append_quote("XAUTPHP", DAY, {"ts": ts, "bid": mid - 100, "ask": mid + 100, "fx_rate": 58.0})
-    venue = dashboard.build_manifest(store, cfg, t + 120)["symbols"]["GC=F"]["venue"]
+    venue = dashboard.build_manifest(store, cfg, t + 120)["symbols"]["XAU"]["venue"]
     assert venue["ts"] == t + 63 and venue["fx_rate"] == 58.0
     assert venue["bid"] == pytest.approx(2010.0 * 0.995 * 58 - 100) and venue["usd"] == pytest.approx(2010.0 * 0.995)
     assert venue["spread_bps"] == pytest.approx(200 / (2010.0 * 0.995 * 58) * 1e4)

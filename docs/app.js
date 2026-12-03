@@ -507,14 +507,14 @@ function renderStatus() {
   }
 }
 
-function venueRows(card, info, account, pos) {
-  // Coins.ph account: the last logged order-book quote and how it compares with the GC=F chart.
+function venueRows(card, symbol, info, account, pos) {
+  // Coins.ph account: the last logged order-book quote and how it compares with this symbol's chart.
   const name = account.venue.name;
   const q = info.venue;
   if (q) {
     cardRow(card, name, `bid ${fmtNum(q.bid, 1)} / ask ${fmtNum(q.ask, 1)} PHP (spread ${fmtNum(q.spread_bps, 1)} bp) at ${fmtTime(q.ts)}`);
     const basis = q.basis_bps === null ? '' : `, basis ${(q.basis_bps / 100).toFixed(1)}% (median today)`;
-    cardRow(card, 'vs GC=F chart', `≈ $${fmtNum(q.usd)} at USD/PHP ${fmtNum(q.fx_rate, 3)}${basis}`);
+    cardRow(card, `vs ${symbol} chart`, `≈ $${fmtNum(q.usd)} at USD/PHP ${fmtNum(q.fx_rate, 3)}${basis}`);
   } else {
     cardRow(card, name, 'no quote logged yet');
   }
@@ -528,7 +528,10 @@ function statusCard(symbol, info, account, st, start) {
   const sig = st.last_signal;
   const twoSided = account.sides.includes('SHORT');
   const card = el('div', null, 'card');
-  card.appendChild(el('h3', `${symbol} · ${account.label}`));
+  // A venue account's other symbols (SPY on Coins.ph) are not on the venue: their fills are simulated.
+  const onVenue = account.venue && account.venue.instrument === symbol;
+  const simulated = account.venue && !onVenue;
+  card.appendChild(el('h3', `${symbol} · ${account.label}${simulated ? ' (simulated)' : ''}`));
   cardRow(card, 'Last close', info.last_close === null ? '–' : `${fmtNum(info.last_close)} at ${fmtDateTime(info.asof_ts)}`);
   if (sig) {
     const regime = el('span');
@@ -544,10 +547,11 @@ function statusCard(symbol, info, account, st, start) {
     cardRow(card, 'Last signal', 'none yet');
   }
   const pos = st.position;
-  if (account.venue) venueRows(card, info, account, pos);
+  if (onVenue) venueRows(card, symbol, info, account, pos);
+  if (simulated) cardRow(card, 'Fills', `simulated (no ${symbol} on ${account.venue.name}) · ${symbol} spread + fee ${fmtNum(account.fee_rate * 100, 2)}%/side`);
   if (pos) {
     if (!pos.venue) cardRow(card, 'Position', `${sideOf(pos).toLowerCase()} ${fmtNum(pos.qty, 4)} @ ${fmtNum(pos.entry_fill)}`);
-    cardRow(card, account.venue ? `Stop / target (${symbol})` : 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
+    cardRow(card, onVenue ? `Stop / target (${symbol})` : 'Stop / target', `${fmtNum(pos.stop)}${pos.breakeven ? ' (trail)' : ''} / ${fmtNum(pos.tp)}`);
     cardRow(card, 'Unrealized', `PHP ${fmtNum(pos.unrealized_php)}`, signClass(pos.unrealized_php));
   } else {
     cardRow(card, 'Position', 'flat');
@@ -570,7 +574,7 @@ function renderComparison(box) {
   // Accounts side by side (net, plus "net with min fee" for fee-free accounts), like the report's first table.
   const columns = [];
   for (const a of manifest.accounts) {
-    columns.push({ title: a.venue ? `${a.label} net (real ${a.venue.name} prices)` : `${a.label} net`, row: statsRow(a.name, 'net') });
+    columns.push({ title: a.venue ? `${a.label} net (real ${a.venue.name} prices on ${a.venue.instrument})` : `${a.label} net`, row: statsRow(a.name, 'net') });
     if (a.min_fee_php === 0 && !a.fee_rate) columns.push({ title: `${a.label} with PHP ${manifest.min_fee_scenario_php}/side fee`, row: statsRow(a.name, 'net_with_min_fee') });
   }
   if (!columns.some((c) => c.row.n > 0)) return;

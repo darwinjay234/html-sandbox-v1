@@ -113,6 +113,8 @@ def summary_frame(trades: pd.DataFrame, symbols: list[str], starts: dict[str, fl
     for account, per_symbol in starts.items():
         own_symbols = (symbols_of or {}).get(account, symbols)
         own = trades[trades["account"] == account] if not trades.empty else trades
+        if not own.empty:
+            own = own[own["symbol"].isin(own_symbols)]     # trades on symbols the account no longer has don't count
         scopes = [("all", own, per_symbol * len(own_symbols))]
         if not own.empty:
             scopes += [(symbol, own[own["symbol"] == symbol], per_symbol) for symbol in own_symbols]
@@ -260,9 +262,11 @@ def account_detail(trades: pd.DataFrame, summary_df: pd.DataFrame, name: str, la
 
 
 def venue_section(trades: pd.DataFrame, store: Store, acc: dict) -> list[str]:
-    """Execution table of a venue-priced account: live vs model legs, fees, spread and the price gap to GC=F."""
-    execution, symbol = acc["execution"], acc["symbols"][0]
-    venue_symbol = execution["symbol"]
+    """Execution table of a venue-priced account's venue instrument: live vs model legs, fees, spread, price gap."""
+    execution = acc["execution"]
+    symbol, venue_symbol = execution["instrument"], execution["symbol"]
+    if not trades.empty:
+        trades = trades[trades["symbol"] == symbol]
     src = trades["venue_src"].dropna().astype(str) if "venue_src" in trades.columns else pd.Series(dtype=str)
     legs = [leg for value in src for leg in value.split("/")]
     quotes = basis_frame(store.load_quotes(venue_symbol), store.load_archived_bars(symbol))
@@ -274,7 +278,7 @@ def venue_section(trades: pd.DataFrame, store: Store, acc: dict) -> list[str]:
             ["fee per side", f"{acc['paper']['fee_rate'] * 100:g}%"],
             ["mean fees per trade (PHP)", float(trades["fees_php"].mean()) if not trades.empty else float("nan")],
             ["quotes logged", len(quotes)], ["median spread (bp)", median("spread_bps")],
-            ["median Coins.ph ÷ USD/PHP vs GC=F (bp)", median("basis_bps")]]
+            [f"median Coins.ph ÷ USD/PHP vs {symbol} (bp)", median("basis_bps")]]
     return [f"## {acc['label']}: execution ({venue_symbol})", ""] + _table(["metric", "value"], rows) + [""]
 
 
@@ -298,9 +302,14 @@ def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
                   f"PHP {min_fee:g} per side (PHP {2 * min_fee:g} per trade) to a fee-free account for comparison."]
     for acc in accounts.values():
         if acc["execution"]:
-            lines += [f"{acc['label']}: live order-book prices when the alert fires (ask to buy, bid to sell), fee "
-                      f"{acc['paper']['fee_rate'] * 100:g}%/side; model legs use the GC=F move and a "
+            instrument, fee = acc["execution"]["instrument"], f"{acc['paper']['fee_rate'] * 100:g}%/side"
+            others = [symbol for symbol in acc["symbols"] if symbol != instrument]
+            lines += [f"{acc['label']} {instrument}: live order-book prices when the alert fires (ask to buy, bid to "
+                      f"sell), fee {fee}; model legs use the {instrument} move and a "
                       f"{acc['execution']['fallback_spread_bps']:g} bp spread."]
+            if others:
+                lines += [f"{acc['label']} other symbols ({', '.join(others)}) are simulated: instrument "
+                          f"spread/slippage + fee {fee}."]
     lines += [""]
 
     for name, acc in accounts.items():
@@ -315,7 +324,7 @@ def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
     for name, acc in accounts.items():
         own = trades[trades["account"] == name] if not trades.empty else trades
         lines += account_detail(own, summary_df, name, acc["label"], starts[name] * len(acc["symbols"]))
-        if acc["execution"] and acc["symbols"]:
+        if acc["execution"] and acc["execution"]["instrument"] in acc["symbols"]:
             try:
                 lines += venue_section(own, store, acc)
             except Exception as exc:  # noqa: BLE001 - the venue table must never drop the rest of the report
