@@ -99,6 +99,12 @@ class FakeSource:
         return self.daily[symbol]
 
 
+class FakeBackup(FakeSource):
+    """Twelve Data stand-in for FallbackSource tests."""
+
+    name = "twelvedata"
+
+
 class FakeVenue:
     """Coins.ph stand-in: book = last GC=F fixture close at/before the clock x fx x (1 + basis), +- half spread."""
 

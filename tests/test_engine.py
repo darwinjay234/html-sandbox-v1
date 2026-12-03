@@ -9,9 +9,10 @@ import pytest
 
 from signals import dashboard
 from signals.engine import Engine
-from signals.store import SIGNAL_COLUMNS, Store
-from tests.conftest import (BASE_CFG, FIXTURES, FakeClock, FakeNews, FakeNotifier, FakeSource, FakeVenue, et,
-                            fixture_bars, rising_daily)
+from signals.sources import FallbackSource
+from signals.store import SIGNAL_COLUMNS, Store, new_symbol_state
+from tests.conftest import (BASE_CFG, FIXTURES, FakeBackup, FakeClock, FakeNews, FakeNotifier, FakeSource, FakeVenue,
+                            et, fixture_bars, rising_daily)
 
 DAY = "2026-11-25"
 SPY_BARS = fixture_bars("spy_7d.json")
@@ -30,17 +31,22 @@ def careful(state: dict, symbol: str = "SPY") -> dict:
     return state["accounts"]["careful"][symbol]
 
 
+def spy_only(cfg: dict, accounts=("careful", "active")) -> dict:
+    """SPY only, with the given accounts (Careful + Active by default, as before Coins.ph traded SPY)."""
+    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    cfg["accounts"] = {name: cfg["accounts"][name] for name in accounts}
+    return cfg
+
+
 @pytest.fixture
 def spy_cfg(cfg):
-    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
-    return cfg
+    return spy_only(cfg)
 
 
 @pytest.fixture(scope="module")
 def full_run(tmp_path_factory):
     """One uninterrupted fixture day, shared by the comparison tests."""
-    cfg = copy.deepcopy(BASE_CFG)
-    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    cfg = spy_only(copy.deepcopy(BASE_CFG))
     data_dir = tmp_path_factory.mktemp("full")
     return data_dir, full_day(cfg, data_dir)
 
@@ -48,8 +54,7 @@ def full_run(tmp_path_factory):
 @pytest.fixture(scope="module")
 def mirror_run(tmp_path_factory):
     """The fixture day mirrored in price, so the Active account shorts it."""
-    cfg = copy.deepcopy(BASE_CFG)
-    cfg["instruments"] = {"SPY": cfg["instruments"]["SPY"]}
+    cfg = spy_only(copy.deepcopy(BASE_CFG))
     data_dir = tmp_path_factory.mktemp("mirror")
     return data_dir, full_day(cfg, data_dir, mirrored(SPY_BARS))
 
@@ -318,23 +323,33 @@ def test_news_window_exits_careful_and_leaves_active_alone(spy_cfg, tmp_path, fu
     assert news_trades.equals(base_trades) and news_signals.equals(base_signals)
 
 
-# ----- Coins.ph account (GC=F only, priced from a fake Coins.ph book) -------------------------------------
+# ----- Coins.ph account (XAU: live spot gold, priced from a fake Coins.ph book) -------------------------
 GC_BARS = fixture_bars("gc_7d.json")
+XAU_BARS = GC_BARS.assign(open=GC_BARS["open"] - 26, high=GC_BARS["high"] - 26, low=GC_BARS["low"] - 26,
+                          close=GC_BARS["close"] - 26, volume=0.0)      # spot: below the futures, no volume
+
+
+class FakeTwelve(FakeSource):
+    """Twelve Data stand-in for XAU: live spot bars about a minute old."""
+
+    name = "twelvedata"
 
 
 def gold_day(data_dir, accounts=None, venue_fails=None):
-    """The gold fixture day 08:10-13:50 ET, GC=F only; venue_fails None = no venue, else a FakeVenue."""
+    """The gold fixture day 08:10-13:50 ET, GC=F + XAU; venue_fails None = no venue, else a FakeVenue."""
     cfg = copy.deepcopy(BASE_CFG)
-    cfg["instruments"] = {"GC=F": cfg["instruments"]["GC=F"]}
+    cfg["instruments"] = {symbol: cfg["instruments"][symbol] for symbol in ("GC=F", "XAU")}
     if accounts is not None:
         cfg["accounts"] = {name: cfg["accounts"][name] for name in accounts}
     clock = FakeClock(et(DAY, "08:10") + 3)
     source = FakeSource({"GC=F": GC_BARS}, {"GC=F": rising_daily(DAY)}, clock, lag_s=600)
-    venue = None if venue_fails is None else FakeVenue(GC_BARS, clock)
+    xau = FakeTwelve({"XAU/USD": XAU_BARS}, {"XAU/USD": rising_daily(DAY)}, clock, lag_s=60)
+    venue = None if venue_fails is None else FakeVenue(XAU_BARS, clock)
     if venue is not None:
         venue.fail = venue_fails
     notifier = FakeNotifier()
-    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None, venue=venue)
+    engine = Engine(cfg, source, Store(data_dir), notifier, clock=clock, checkpoint=lambda *args: None, venue=venue,
+                    sources={"XAU": xau})
     engine.warm_up()
     run_minutes(engine, clock, et(DAY, "13:50"))
     engine.finish()
@@ -359,7 +374,7 @@ def coins_trades(data_dir) -> pd.DataFrame:
 def test_coins_trades_at_live_venue_prices(gold_runs):
     data_dir, notifier, venue = gold_runs["live"]
     coins = coins_trades(data_dir)
-    assert len(coins) >= 1 and coins["trade_id"].str.match(r"^GC=F-20261125-C\d+$").all()
+    assert len(coins) >= 1 and coins["trade_id"].str.match(r"^XAU-20261125-C\d+$").all()
     assert (coins["side"] == "LONG").all() and (coins["venue_src"] == "live/live").all()
     assert coins["net_pnl_php"].to_numpy() == pytest.approx((coins["gross_pnl_php"] - coins["fees_php"]).to_numpy())
     legs = coins["venue_qty"] * (coins["venue_entry_php"] + coins["venue_exit_php"])
@@ -369,12 +384,14 @@ def test_coins_trades_at_live_venue_prices(gold_runs):
     quotes = pd.read_csv(data_dir / "logs" / "quotes" / "XAUTPHP" / f"{DAY}.csv")
     assert list(quotes.columns) == ["ts", "bid", "ask", "fx_rate"] and len(quotes) == venue.calls
     assert quotes["ts"].diff().dropna().eq(60).all()                       # one quote per polling minute
-    assert any(text.startswith("**[COINS.PH] BUY (paper) GC=F**") and "Coins.ph XAUT/PHP: buy" in text
+    assert any(text.startswith("**[COINS.PH] BUY (paper) XAU**") and "Coins.ph XAUT/PHP: buy" in text
                for text in notifier.alerts)
     assert any("Coins.ph XAUT/PHP: sell at PHP" in text for text in notifier.alerts)
     signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv")
-    order = signals.groupby("decision_ts")["account"].apply(list)
-    assert order.map(lambda names: names == ["careful", "active", "coins"]).all()
+    order = signals.groupby(["decision_ts", "symbol"])["account"].apply(list)
+    assert order.map(lambda names: names in (["careful", "active"], ["coins"])).all()
+    assert set(signals.loc[signals["account"] == "coins", "symbol"]) == {"XAU"}
+    assert set(signals.loc[signals["symbol"] == "XAU", "source"]) == {"twelvedata"}
 
 
 def test_coins_cannot_change_careful_or_active(gold_runs):
@@ -398,3 +415,76 @@ def test_coins_venue_outage_uses_model_prices(gold_runs):
     assert venue.calls > 0 and len(coins) >= 1 and (coins["venue_src"] == "model/model").all()
     assert not (data_dir / "logs" / "quotes").exists()
     assert (data_dir / "reports" / "latest.md").exists()
+
+
+# ----- Twelve Data backup during a Yahoo outage ------------------------------------------------------------
+def test_backup_bridges_a_yahoo_outage(spy_cfg, tmp_path, full_run):
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    yahoo = FakeSource({"SPY": SPY_BARS}, {"SPY": rising_daily(DAY)}, clock)
+    shifted = SPY_BARS.copy()
+    shifted[["open", "high", "low", "close"]] += 0.25
+    source = FallbackSource(yahoo, FakeBackup({"SPY": shifted}, {}, clock), {"SPY": "SPY"}, 10, 2.0)
+    notifier = FakeNotifier()
+    engine = Engine(spy_cfg, source, Store(tmp_path), notifier, clock=clock, checkpoint=lambda *args: None)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "11:00") + 3)
+    yahoo.fail.add("SPY")
+    run_minutes(engine, clock, et(DAY, "11:30") + 3)
+    yahoo.fail.clear()
+    run_minutes(engine, clock, et(DAY, "16:10"))
+    engine.finish()
+
+    assert not any(text.startswith("**STALE") for text in notifier.alerts)
+    assert sum(text.startswith("**BACKUP SPY**") for text in notifier.alerts) == 1
+    assert sum("SPY: back on Yahoo" in text for text in notifier.logs) == 1
+    signals = pd.read_csv(tmp_path / "logs" / "signals" / "2026-11.csv")
+    base = pd.read_csv(full_run[0] / "logs" / "signals" / "2026-11.csv")
+    decided = signals["decision_ts"].map(lambda text: pd.Timestamp(text).timestamp())
+    outage = (decided > et(DAY, "11:00")) & (decided <= et(DAY, "11:31"))
+    assert outage.any() and (signals.loc[outage, "source"] == "twelvedata").all()
+    assert (signals.loc[~outage, "source"] == "yahoo").all()
+    for column in ("decision_ts", "account", "action", "score", "score_long", "score_short"):
+        assert signals[column].tolist() == base[column].tolist(), column
+    assert signals["close"].to_numpy() == pytest.approx(base["close"].to_numpy(), rel=1e-9)
+    trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
+    base_trades = pd.read_csv(full_run[0] / "logs" / "trades.csv")
+    assert trades["trade_id"].tolist() == base_trades["trade_id"].tolist()
+    assert trades["net_pnl_php"].to_numpy() == pytest.approx(base_trades["net_pnl_php"].to_numpy(), rel=1e-9)
+    archived = pd.read_csv(tmp_path / "bars" / "1m" / "SPY" / f"{DAY}.csv")
+    window = SPY_BARS.loc[SPY_BARS["ts"].isin(archived["ts"])].reset_index(drop=True)
+    assert archived["close"].tolist() == window["close"].tolist()        # Yahoo bars replaced the backup ones
+
+
+# ----- Coins.ph on SPY: simulated fills (no SPY market on Coins.ph) ---------------------------------------
+def test_coins_spy_fills_are_simulated_with_the_coins_fee(tmp_path, full_run):
+    cfg = spy_only(copy.deepcopy(BASE_CFG), accounts=("careful", "active", "coins"))
+    clock = FakeClock(et(DAY, "09:20") + 3)
+    source = FakeSource({"SPY": SPY_BARS}, {"SPY": rising_daily(DAY)}, clock)
+    venue, notifier = FakeVenue(SPY_BARS, clock), FakeNotifier()
+    engine = Engine(cfg, source, Store(tmp_path), notifier, clock=clock, checkpoint=lambda *args: None, venue=venue)
+    engine.warm_up()
+    run_minutes(engine, clock, et(DAY, "16:10"))
+    engine.finish()
+    trades = pd.read_csv(tmp_path / "logs" / "trades.csv")
+    coins = trades[trades["account"] == "coins"]
+    assert len(coins) >= 1 and coins["trade_id"].str.match(r"^SPY-20261125-C\d+$").all()
+    assert (coins["side"] == "LONG").all() and coins["venue_src"].isna().all()
+    legs = coins["qty"] * (coins["entry_fill"] + coins["exit_fill"]) * coins["fx_rate"]
+    assert coins["fees_php"].to_numpy() == pytest.approx((0.0015 * legs).to_numpy())
+    assert venue.calls == 0 and not (tmp_path / "logs" / "quotes").exists()
+    assert any(text.startswith("**[COINS.PH] BUY (paper) SPY**")
+               and "Simulated Coins.ph fill: no SPY market on Coins.ph (SPY spread model + fee 0.15%/side)" in text
+               for text in notifier.alerts)
+    base = pd.read_csv(full_run[0] / "logs" / "trades.csv")
+    assert trades[trades["account"] != "coins"].reset_index(drop=True).equals(base)   # Careful / Active unchanged
+
+
+def test_unmanaged_open_position_alerts(spy_cfg, tmp_path):
+    ledger = new_symbol_state(500.0)
+    ledger["position"] = {"trade_id": "GC=F-20261202-C1"}          # e.g. Coins.ph GC=F before it moved to XAU
+    Store(tmp_path).save_state({"version": 2, "cursors": {}, "accounts": {"coins": {"GC=F": ledger}}})
+    clock = FakeClock(et(DAY, "10:00") + 3)
+    engine, _, notifier = make_engine(spy_cfg, tmp_path, clock)
+    engine.warm_up()
+    alerts = [text for text in notifier.alerts if "not managed by this config" in text]
+    assert len(alerts) == 1 and alerts[0].startswith("**ERROR**") and "coins GC=F" in alerts[0]

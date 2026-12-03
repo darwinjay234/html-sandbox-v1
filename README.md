@@ -3,8 +3,9 @@
 A pure-Python, rule-based (no LLM) **paper-trading** signal engine for **SPY** (S&P 500 ETF) and **GC=F**
 (COMEX gold futures). It fetches closed 1-minute bars from Yahoo Finance every 60 seconds, makes a decision on
 every closed 5-minute bar, simulates paper trades in PHP ledgers for three accounts side by side (**Careful**:
-long only, **Active**: long and short, and **Coins.ph**: Active's rules on gold, long only, priced from the
-Coins.ph XAUT/PHP order book; see [Accounts](#accounts)), and posts alerts to Discord.
+long only, **Active**: long and short, and **Coins.ph**: Active's rules, long only, on SPY and on live spot gold
+(XAU) priced from the Coins.ph XAUT/PHP order book; see [Accounts](#accounts)), and posts alerts to Discord.
+If a Yahoo poll fails, one Twelve Data request fills the gap (see [Data caveats](#data-caveats)).
 
 > **Paper only, not financial advice.** No orders are ever sent anywhere. The numbers are a research log for
 > checking whether a simple rule set has any edge after realistic small-account costs.
@@ -43,7 +44,8 @@ The engine only runs on **XNYS session days**.
 | 1h bars anchored at | :30 | :20 |
 | Max data lag for entries | 3 min | 15 min |
 
-Each symbol is polled from window open - 5 min until close + max lag + 2 min. Event blackouts
+XAU (Coins.ph's live spot gold) uses the GC=F window with a 3 min max lag. Each symbol is polled from window
+open - 5 min until close + max lag + 2 min. Event blackouts
 (`event_blackouts.yaml`) block BUYs only.
 
 **News windows (automatic):** accounts with `news_blackout: true` (Careful and Coins.ph; Active trades through
@@ -132,7 +134,7 @@ Three paper ledgers trade the same bars. **Careful** is the original rule set ab
 
 | | Careful | Active | Coins.ph |
 |---|---|---|---|
-| Symbols | SPY, GC=F | SPY, GC=F | GC=F only (Coins.ph has gold as XAUT, no SPY) |
+| Symbols | SPY, GC=F | SPY, GC=F | SPY (simulated: Coins.ph has no SPY) and XAU (live spot gold, Twelve Data) |
 | Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) | LONG only (spot: no shorting) |
 | Rules | as above | the rows below | as Active |
 | Daily regime gate | required (regime ON) | shown as info only | as Active |
@@ -142,10 +144,10 @@ Three paper ledgers trade the same bars. **Careful** is the original rule set ab
 | Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) | as Active |
 | News windows | on | off (trades through news) | on (the only rule that differs from Active) |
 | Risk floor | 10 bp of fill | 20 bp of fill | as Active |
-| Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 (same as Active's gold ledger) |
-| Prices | GC=F + spread/slippage | GC=F + spread/slippage | Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires |
-| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) | 0.15% per side (Coins.ph spot taker, tier 0) |
-| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` | `GC=F-20261125-C1` |
+| Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 per symbol (PHP 1,000 in all) |
+| Prices | instrument + spread/slippage | instrument + spread/slippage | XAU: Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires; SPY: SPY + spread/slippage (simulated) |
+| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) | 0.15% per side (Coins.ph spot taker, tier 0), on both symbols |
+| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` | `XAU-20261125-C1`, `SPY-20261125-C1` |
 | Alert tag | `[CAREFUL]` | `[ACTIVE]` | `[COINS.PH]` |
 
 A SHORT is the long math with the sign flipped: it sells at the next open (fill below the raw price), the stop
@@ -158,16 +160,24 @@ notional + P/L back at the exit (no leverage, no borrow fees). Alerts and digest
 **How to read the comparison** (first table of `reports/latest.md` and the dashboard's Performance panel):
 compare *Careful net* with *Active net with min fee* for the same costs, and *Active net* to see what a broker
 without a minimum fee would give. Gross R (fee-free) tells you whether the signals have an edge at all.
-*Coins.ph net* is what the gold trades would really have paid on Coins.ph.
+*Coins.ph net* is what the gold trades would really have paid on Coins.ph, plus the simulated SPY trades.
 
 #### Coins.ph account (what Coins.ph would really pay)
 
-- **What it models:** someone who acts on each gold alert straight away on Coins.ph. Decisions, stops and
-  targets come from the Yahoo GC=F bars exactly like Active (long only); only the money differs. The engine reads
-  Coins.ph's public XAUT/PHP book ticker once a minute (no API key) and prices each fill from the latest quote:
-  buy at the ask, sell at the bid. Because GC=F is ~10 min delayed, the Coins.ph price is the one ~10 min after
-  the signal bar, which is when a person would see the alert. Stops and targets are detected on the GC=F bars
-  and sold at the Coins.ph bid when the exit alert goes out.
+- **What it models:** someone who acts on each gold alert straight away on Coins.ph. Long only, Active's rules;
+  only the money and the gold bars differ. The engine reads Coins.ph's public XAUT/PHP book ticker once a
+  minute (no API key) and prices each fill from the latest quote: buy at the ask, sell at the bid. Stops and
+  targets are detected on the XAU bars and sold at the Coins.ph bid when the exit alert goes out.
+- **Experiment: live spot gold (XAU).** Coins.ph decides on its own instrument `XAU`: Twelve Data `XAU/USD`
+  1m bars, about 1-2 min old instead of GC=F's ~10 min, and spot like XAUT (no futures premium). Careful and
+  Active keep GC=F, so the two gold feeds can be compared minute for minute (same 08:20-13:30 window). Not a
+  perfectly fair comparison: XAU has no volume, so the rvol point is never earned and VWAP is a plain average
+  of typical prices; XAU's daily regime is GC=F's (info only, Coins.ph doesn't gate on it). If Twelve Data
+  fails, XAU uses Yahoo GC=F shifted by the measured price gap, which is ~10 min late, so it goes STALE (no
+  entries; exits still apply).
+- **SPY is simulated.** Coins.ph has no SPY market, so its SPY trades use the shared Yahoo SPY bars with SPY's
+  spread/slippage model plus the 0.15% Coins.ph fee per side. `venue_src` is blank for them and their alerts
+  say "Simulated Coins.ph fill".
 - **Ledger:** spend = cash / 1.0015; XAUT bought = spend / ask; gross = XAUT x (bid at exit - ask at entry);
   fees = 0.15% of each leg's PHP value; cash back = XAUT x bid - exit fee; R = gross / (PHP at risk), PHP at
   risk = spend x (stop distance / GC=F entry). No FX conversion: the P/L is in PHP from PHP prices.
@@ -197,13 +207,27 @@ trail out near breakeven are counted; a short-term win rate above that is mostly
   query1 -> query2 and retries after 1 s and 3 s.
 - **GC=F is about 10 minutes delayed** on Yahoo, hence the 15-minute max lag for gold entries and the later
   poll tail. Alerts say "≈10 min delayed".
-- **XAUUSD=X (spot gold) is not available** on Yahoo's chart API, so the futures contract is used.
+- **XAUUSD=X (spot gold) is not available** on Yahoo's chart API, so the futures contract is used (Coins.ph's
+  XAU comes from Twelve Data instead, see Accounts).
 - 1m history is limited to 8 days per request (`range=7d` works, `1mo` returns 422). Yahoo sometimes leaves
   gaps (for example the last minutes of the 2026-11-27 early close have no prices).
 - **The first bar of a `period1` request is partial** (volume 0 or tiny, open slightly off), so incremental
   polls drop it and keep the stored copy; the warm-up `range` request is unaffected.
-- A failed fetch marks the symbol STALE: no new entries, exits are applied when data returns, and a Discord
-  alert is sent at most every 30 min per symbol.
+- **Backup source (Twelve Data):** when a Yahoo 1m poll fails (after its own retries), the engine asks Twelve
+  Data once for the same minutes (SPY -> `SPY`, GC=F -> `XAU/USD`). The backup prices are shifted by the median
+  gap between the two sources over the last ~60 shared minutes (about 0 for SPY, the futures premium for gold),
+  so stops and ATR stay comparable. The backup is refused (the symbol goes STALE as before) with fewer than 10
+  shared minutes, a gap over 2% (wrong symbol), at warm-up, or before Yahoo has answered once in the run.
+  Gold backup bars have no volume and Twelve Data's live SPY volume is only ~5% of the market, so the rvol
+  point usually fails during an outage (conservative). When Yahoo answers again, its bars replace the backup
+  minutes in memory and in `bars/1m`. Signal rows say `source=twelvedata` for those minutes; Discord gets one
+  "BACKUP" alert (at most every 30 min per symbol) and a "back on Yahoo" log line. Without the
+  `TWELVEDATA_API_KEY` secret nothing changes for SPY and GC=F (Yahoo only).
+- **Twelve Data credits (free Basic plan: 8 per minute, 800 per day):** XAU uses ~322 a day (1 per polled
+  minute plus a 1-credit warm-up per job). Backup calls stop after 450 Twelve Data requests in one job, so a
+  full-day Yahoo outage stays under 800. The probe uses 4. Going over only means HTTP 429, i.e. STALE.
+- A failed fetch (and failed backup) marks the symbol STALE: no new entries, exits are applied when data
+  returns, and a Discord alert is sent at most every 30 min per symbol.
 
 ---
 
@@ -249,14 +273,14 @@ Files written by the single-account version are upgraded automatically: the old 
 
 | Section | Keys |
 |---|---|
-| `data` | source, hosts, user_agent, timeout_s, retry_delays_s, warmup_1m_range, daily_range, poll_overlap_min, fx_symbol, stale_alert_every_min |
-| `instruments.<SYM>` | source_symbols (per source, e.g. `{yahoo: GC=F}`), calendar, window (start/end `session` or HH:MM, entry_delay_min, entry_cutoff_min, flatten_min), h1_offset_min, costs (spread_bps, slippage_bps), max_data_lag_min, lag_note |
+| `data` | source, hosts, user_agent, timeout_s, retry_delays_s, warmup_1m_range, daily_range, poll_overlap_min, fx_symbol, stale_alert_every_min; optional `twelvedata` (api_key_env, base_url, warmup_days) and `backup` (min_overlap_bars, max_gap_pct, max_twelvedata_calls; needs `twelvedata`) |
+| `instruments.<SYM>` | optional source (default `data.source`, or `twelvedata`), source_symbols (per source, at most 2, e.g. `{yahoo: GC=F, twelvedata: XAU/USD}`; the other one is the backup), calendar, window (start/end `session` or HH:MM, entry_delay_min, entry_cutoff_min, flatten_min), h1_offset_min, costs (spread_bps, slippage_bps), max_data_lag_min, lag_note |
 | `regime` | sma_period, band_pct |
 | `indicators` | ema_fast, ema_slow, rsi_period, macd_fast/slow/signal, atr_period, atr_gap_reset_min, rvol_sessions, rvol_min_sessions, h1_ema, opening_range_min |
 | `strategy` | weights, buy_score, sell_score, bullish_score, rsi_zone, rsi_max_entry, fresh_lookback_bars, rvol_min, atr_bps_range, data_jump_pct, data_jump_window_min, max_entries_per_day, cooldown_min, cooldown_after_stop_min |
 | `risk` | atr_mult, min_risk_bps, take_profit_r (null disables), breakeven_r, trail_atr_mult |
 | `paper` | starting_equity_php_per_symbol, fee_rate, min_fee_php, fill_timeout_min, min_fee_scenario_php (optional: the "what if PHP 25/side" in reports and alerts) |
-| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min, news_blackout (true/false). Optional `symbols` (default: all instruments) and `execution` (venue `coins_ph`, symbol, fallback_spread_bps; long only, exactly one symbol). Without `accounts` only Careful runs |
+| `accounts.<name>` | label, id_tag (unique, goes into trade ids), and optional `strategy` / `risk` / `paper` overrides merged onto the top-level sections. Account-only strategy keys: sides, regime_gate, range_break_gate, entry_score_schedule (`[[minutes after entry start, min score], ...]`), max_losses_per_day, time_stop_min, news_blackout (true/false). Optional `symbols` (default: all instruments) and `execution` (venue `coins_ph`, symbol, instrument = the one symbol priced on the venue, fallback_spread_bps; long only; the account's other symbols get simulated fills). Without `accounts` only Careful runs |
 | `schedule` | timezone, trading_calendar, prestart_min, poll_lead_min, poll_tail_min, max_runtime_min, loop_offset_s, checkpoint_every_min, event_blackouts_file |
 | `notify` | digest_every_min, log_channel_prefix, max_chars |
 | `storage` | data_dir |
@@ -270,7 +294,7 @@ The config is validated on load; a missing key or out-of-range value stops the j
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Windows: .venv\Scripts\pip
 pytest -q                                                               # no network needed
-python run_session.py --mode probe                                      # fetch SPY, GC=F, PHP=X, Coins.ph, news feed once; print status and lag
+python run_session.py --mode probe                                      # fetch SPY, GC=F, XAU, PHP=X, Coins.ph, news feed (and Twelve Data) once; print status and lag
 python run_session.py --mode once --data-dir _data                      # one warm-up + one decision pass
 python run_session.py --mode session --data-dir _data --max-runtime-min 60
 python -m signals.report --data-dir _data                               # rebuild reports/latest.md
@@ -291,8 +315,8 @@ summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted
 - **Careful vs Active vs Coins.ph**: the three accounts side by side (net, and Active with the PHP 25/side fee),
   plus trades per symbol-day; then Active by side, by entry threshold and by regime alignment (a LONG with the
   regime ON or a SHORT with it OFF).
-- **Coins.ph: execution (XAUTPHP)**: trades, live / model legs, fee per side, mean fees per trade, quotes logged,
-  median spread and the median gap between Coins.ph ÷ USD/PHP and GC=F (bp).
+- **Coins.ph: execution (XAUTPHP)**: XAU trades, live / model legs, fee per side, mean fees per trade, quotes
+  logged, median spread and the median gap between Coins.ph ÷ USD/PHP and XAU (bp).
 - **Per account, gross vs net (vs net with min fee)**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
   (flagged "insufficient sample" below 30 trades, "not significant" if the interval contains 0), profit
   factor, max drawdown (PHP and cumulative R), % positive days, Sharpe (only with >= 20 trading days).
@@ -423,5 +447,12 @@ served from.
     "Coins.ph XAUTPHP: HTTP 200". If it says FAILED / 403 the account still runs, but every price is a model
     price. Once, compare the probe's bid/ask with the Coins.ph app's XAUT/PHP Spot screen.
 16. [ ] After merging the news windows: run the probe once and look for "News feed: HTTP 200".
-17. [ ] Each December: extend `news_fallback.yaml` with next year's FOMC / NFP / CPI dates (links at the top of
+17. [ ] Twelve Data backup and Coins.ph live gold: add the repository secret `TWELVEDATA_API_KEY` (Settings ->
+    Secrets and variables -> Actions; free key from twelvedata.com). Then run the probe during US market hours
+    and check: "XAU (twelvedata): HTTP 200" with a lag of 1-3 min, the "backup" lines (HTTP 200, gap vs yahoo
+    about 0 for SPY and the futures premium for gold) and "Twelve Data credits today". Without the secret
+    Careful and Active run on Yahoo as before, but Coins.ph's XAU goes STALE (no gold entries).
+    Merge after a session has ended (positions flat): the old Coins.ph GC=F ledger stays in `state.json`
+    unused and a new XAU ledger starts at PHP 500.
+18. [ ] Each December: extend `news_fallback.yaml` with next year's FOMC / NFP / CPI dates (links at the top of
     the file).

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from signals.sources import GAP_BARS
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED = {
@@ -37,8 +39,9 @@ CHANNEL_KEYS = ["bars", "min_bars", "stdev_mult"]
 TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 ACCOUNT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 ACCOUNT_KEYS = {"label", "id_tag", "symbols", "execution", "strategy", "risk", "paper"}
-EXECUTION_KEYS = {"venue", "symbol", "fallback_spread_bps"}
+EXECUTION_KEYS = {"venue", "symbol", "instrument", "fallback_spread_bps"}
 VENUES = {"coins_ph"}
+SOURCES = {"yahoo", "twelvedata"}
 SIDES = {"LONG", "SHORT"}
 # Account-only strategy settings; these defaults are the Careful rules (long only, regime gated) without the
 # news blackout (config.yaml turns it on per account).
@@ -142,7 +145,7 @@ def _check_strategy(strat: dict, where: str) -> None:
 
 
 def _check_execution(account: dict, where: str) -> None:
-    """execution: null, or a venue that prices one long-only symbol (spot: no shorting)."""
+    """execution: null, or a venue that prices one of a long-only account's symbols (spot: no shorting)."""
     execution = account["execution"]
     if execution is None:
         return
@@ -156,8 +159,8 @@ def _check_execution(account: dict, where: str) -> None:
     if not isinstance(spread, (int, float)) or spread < 0:
         raise ValueError(f"config {where}.execution.fallback_spread_bps must be a number >= 0")
     # Zero symbols means the instruments were narrowed (e.g. SPY only): the account is simply inactive.
-    if len(account["symbols"]) > 1:
-        raise ValueError(f"config {where}.execution: an account with execution trades exactly one symbol")
+    if account["symbols"] and execution["instrument"] not in account["symbols"]:
+        raise ValueError(f"config {where}.execution.instrument must be one of the account's symbols")
     if account["strategy"]["sides"] != ["LONG"]:
         raise ValueError(f"config {where}.execution: spot execution is long only (sides: [LONG])")
 
@@ -175,6 +178,32 @@ def _check_paper(paper: dict, where: str) -> None:
         raise ValueError(f"config {where}.paper fees must be >= 0")
 
 
+def _check_backup(data: dict) -> None:
+    """Optional data.twelvedata (api_key_env, base_url, warmup_days) and data.backup (needs twelvedata)."""
+    td, backup = data.get("twelvedata"), data.get("backup")
+    if td is not None:
+        if not isinstance(td, dict):
+            raise ValueError("config data.twelvedata must be a mapping")
+        _require(td, ["api_key_env", "base_url", "warmup_days"], "data.twelvedata")
+        if not isinstance(td["api_key_env"], str) or not td["api_key_env"]:
+            raise ValueError("config data.twelvedata.api_key_env must be a non-empty string")
+        days = td["warmup_days"]
+        if not isinstance(days, int) or days < 1 or days * 1440 > 5000:
+            raise ValueError("config data.twelvedata.warmup_days must be an integer 1..3 (max 5000 bars per request)")
+    if backup is None:
+        return
+    if not isinstance(backup, dict) or td is None:
+        raise ValueError("config data.backup must be a mapping and needs data.twelvedata")
+    _require(backup, ["min_overlap_bars", "max_gap_pct", "max_twelvedata_calls"], "data.backup")
+    overlap = backup["min_overlap_bars"]
+    if not isinstance(overlap, int) or not 1 <= overlap <= GAP_BARS:
+        raise ValueError(f"config data.backup.min_overlap_bars must be an integer 1..{GAP_BARS}")
+    _positive(backup["max_gap_pct"], "data.backup.max_gap_pct")
+    calls = backup["max_twelvedata_calls"]
+    if not isinstance(calls, int) or calls < 1:
+        raise ValueError("config data.backup.max_twelvedata_calls must be a positive integer")
+
+
 def validate_config(cfg: dict) -> None:
     """Raise ValueError on a missing or out-of-range setting."""
     if not isinstance(cfg, dict):
@@ -190,8 +219,16 @@ def validate_config(cfg: dict) -> None:
     for symbol, inst in cfg["instruments"].items():
         _require(inst, INSTRUMENT_KEYS, f"instruments.{symbol}")
         _require(inst["window"], WINDOW_KEYS, f"instruments.{symbol}.window")
-        if source not in inst["source_symbols"]:
+        sources = inst["source_symbols"]
+        if not isinstance(sources, dict) or not set(sources) <= SOURCES or len(sources) > 2:
+            raise ValueError(f"config instruments.{symbol}.source_symbols: at most 2 of {', '.join(sorted(SOURCES))}")
+        if source not in sources:
             raise ValueError(f"config instruments.{symbol}.source_symbols has no '{source}' symbol")
+        own = inst.get("source", source)
+        if own not in sources:
+            raise ValueError(f"config instruments.{symbol}.source must be one of its source_symbols")
+        if own == "twelvedata" and not cfg["data"].get("twelvedata"):
+            raise ValueError(f"config instruments.{symbol}.source twelvedata needs data.twelvedata")
         for key in ("start", "end"):
             value = str(inst["window"][key])
             if value != "session" and not TIME_RE.match(value):
@@ -202,6 +239,8 @@ def validate_config(cfg: dict) -> None:
                 raise ValueError(f"config instruments.{symbol}.costs.{key} must be >= 0")
         if not 0 <= inst["h1_offset_min"] < 60:
             raise ValueError(f"config instruments.{symbol}.h1_offset_min must be 0..59")
+
+    _check_backup(cfg["data"])
 
     ind = cfg["indicators"]
     for key in REQUIRED["indicators"]:

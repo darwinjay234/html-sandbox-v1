@@ -12,7 +12,7 @@ from signals.config import load_config, resolve_accounts
 from signals.engine import Engine
 from signals.news import get_news_feed, parse_feed, week_start
 from signals.sessions import day_windows, et_date, fmt_et, is_trading_day
-from signals.sources import fetch_fx, get_source
+from signals.sources import fetch_fx, get_sources, price_gap
 from signals.store import Store
 from signals.venue import get_venue
 
@@ -65,21 +65,41 @@ def run_session(cfg: dict, engine: Engine, clock=time.time, sleep=time.sleep,
     return 0
 
 
-def probe(cfg: dict, source, notifier, clock=time.time, venue=None, news=None) -> int:
+def probe(cfg: dict, source, notifier, clock=time.time, venue=None, news=None, sources=None) -> int:
     """Fetch each symbol + FX (+ each venue book, + the news feed) once; print/post HTTP status, bar counts and lag.
 
     No trading.
     """
     now = clock()
     lines = [f"**Probe {fmt_et(now, '%Y-%m-%d %H:%M')} ET** (source {source.name})"]
+    sources = sources or {}
+    primary_bars = {}
     for symbol, inst in cfg["instruments"].items():
+        src = sources.get(symbol, source)
         try:
-            batch = source.fetch_1m(inst["source_symbols"][source.name], int(now) - 3600)
-            lines.append(f"{symbol}: HTTP {getattr(source, 'last_status', '?')}, {len(batch.bars)} closed 1m bars "
-                         f"in the last hour, lag {now - batch.data_time:.0f}s "
+            batch = src.fetch_1m(inst["source_symbols"][src.name], int(now) - 3600)
+            primary_bars[symbol] = batch.bars
+            lines.append(f"{symbol} ({src.name}): HTTP {getattr(src, 'last_status', '?')}, {len(batch.bars)} closed "
+                         f"1m bars in the last hour, lag {now - batch.data_time:.0f}s "
                          f"(data time {fmt_et(batch.data_time)} ET)")
         except Exception as exc:  # noqa: BLE001
-            lines.append(f"{symbol}: FAILED ({exc}) last HTTP {getattr(source, 'last_status', '?')}")
+            lines.append(f"{symbol} ({src.name}): FAILED ({exc}) last HTTP {getattr(src, 'last_status', '?')}")
+    td = None
+    for src in dict.fromkeys([source, *sources.values()]):     # each wrapper once
+        backup = getattr(src, "backup", None)
+        if backup is None:
+            continue
+        own = [symbol for symbol in cfg["instruments"] if sources.get(symbol, source) is src]
+        lines += probe_backup(cfg, src, own, primary_bars, now)
+        td = next((part for part in (src.primary, backup) if hasattr(part, "daily_usage")), td)
+    if td is not None and td.api_key:
+        try:
+            used, limit = td.daily_usage()
+            lines.append(f"Twelve Data credits today: {used}/{limit}")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"Twelve Data credits: FAILED ({exc})")
+    elif cfg["data"].get("twelvedata"):
+        lines.append(f"Twelve Data: off ({cfg['data']['twelvedata']['api_key_env']} not set)")
     try:
         lines.append(f"FX {cfg['data']['fx_symbol']}: {fetch_fx(source, cfg['data']['fx_symbol']):.4f}")
     except Exception as exc:  # noqa: BLE001
@@ -109,6 +129,24 @@ def probe(cfg: dict, source, notifier, clock=time.time, venue=None, news=None) -
     return 0
 
 
+def probe_backup(cfg: dict, source, symbols: list[str], primary_bars: dict, now: float) -> list[str]:
+    """One backup fetch per symbol of this source that has a backup symbol, with its price gap vs the primary."""
+    lines, backup = [], source.backup
+    for symbol in symbols:
+        backup_symbol = cfg["instruments"][symbol]["source_symbols"].get(backup.name)
+        if backup_symbol is None:
+            continue
+        try:
+            batch = backup.fetch_1m(backup_symbol, int(now) - 3600)
+            gap = (f"{price_gap(primary_bars[symbol], batch.bars, 1, 100):+.2f}" if symbol in primary_bars
+                   else "n/a")
+            lines.append(f"{symbol} backup {backup_symbol}: HTTP {backup.last_status}, {len(batch.bars)} closed 1m "
+                         f"bars in the last hour, lag {now - batch.data_time:.0f}s, gap vs {source.name} {gap}")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"{symbol} backup {backup_symbol}: FAILED ({exc}) last HTTP {backup.last_status}")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SPY / gold paper signal session.")
     parser.add_argument("--mode", choices=["session", "once", "probe"], default="session")
@@ -119,15 +157,15 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     cfg = load_config(args.config)
-    source = get_source(cfg["data"]["source"], cfg)
+    source, sources = get_sources(cfg)
     notifier = notify.Notifier.from_env(cfg["notify"])
     venue = get_venue(resolve_accounts(cfg), cfg["data"])
     news = get_news_feed(resolve_accounts(cfg), cfg)
     if args.mode == "probe":
-        return probe(cfg, source, notifier, venue=venue, news=news)
+        return probe(cfg, source, notifier, venue=venue, news=news, sources=sources)
     store = Store(args.data_dir or cfg["storage"]["data_dir"])
     engine = Engine(cfg, source, store, notifier, announce=args.mode == "session", mode=args.mode, venue=venue,
-                    news=news)
+                    news=news, sources=sources)
     try:
         if args.mode == "once":
             engine.warm_up()

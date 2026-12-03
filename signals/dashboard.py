@@ -248,7 +248,8 @@ def _accounts_info(accounts: dict) -> list[dict]:
         strat = acc["strategy"]
         schedule = strat["entry_score_schedule"]
         execution = acc["execution"]
-        venue = {"venue": execution["venue"], "name": "Coins.ph", "symbol": execution["symbol"]} if execution else None
+        venue = ({"venue": execution["venue"], "name": "Coins.ph", "symbol": execution["symbol"],
+                  "instrument": execution["instrument"]} if execution else None)
         out.append({"name": name, "label": acc["label"], "tag": acc["id_tag"], "sides": strat["sides"],
                     "regime_gate": strat["regime_gate"],
                     "entry_scores": [score for _, score in schedule] if schedule else [strat["buy_score"]],
@@ -297,7 +298,7 @@ def build_manifest(store: Store, cfg: dict, now: float) -> dict:
                                "lag_note": cfg["instruments"][symbol].get("lag_note", ""), "last_close": last_close,
                                "asof_ts": int(bars["ts"].iloc[-1]) if not bars.empty else None, "status": status}
         for acc in accounts.values():
-            if acc["execution"] and symbol in acc["symbols"]:
+            if acc["execution"] and symbol == acc["execution"]["instrument"] and symbol in acc["symbols"]:
                 try:
                     out_symbols[symbol]["venue"] = _venue_info(store, acc["execution"]["symbol"], symbol)
                 except Exception as exc:  # noqa: BLE001 - a bad quote file must not break the manifest
