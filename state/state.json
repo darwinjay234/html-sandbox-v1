@@ -66,29 +66,61 @@
         "trade_seq": 1
       },
       "XAU": {
-        "cash_php": 499.17217156559366,
+        "cash_php": 0.0,
         "cooldown_until": 1796398740,
         "day": "2026-12-07",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 1
+        "position": {
+          "account": "coins",
+          "atr_entry": 7.0217222868916425,
+          "breakeven": false,
+          "entry_decision_ts": 1796655300,
+          "entry_fee": 0.7476368021452231,
+          "entry_fill": 3782.4805419856148,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1796655300,
+          "flatten_at": 1796667600,
+          "fx_rate": 64.12899780273438,
+          "hh": 3782.4805419856148,
+          "ll": 3782.4805419856148,
+          "notional_php": 498.42453476344843,
+          "qty": 0.002054793847542768,
+          "regime_on": false,
+          "risk_per_unit": 10.532583430337464,
+          "side": "LONG",
+          "stop": 3771.947958555277,
+          "stop0": 3771.947958555277,
+          "symbol": "XAU",
+          "tp": 3803.5457088462895,
+          "trade_id": "XAU-20261207-C2",
+          "venue": {
+            "entry_php": 240772.0,
+            "mid": 240531.55,
+            "qty": 0.0020701100408828618,
+            "raw": 3778.70312,
+            "src": "live"
+          },
+          "window_close": 1796668200
+        },
+        "trade_seq": 2
       }
     }
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1796653800,
-      "last_ts": 1796654040
+      "last_decision": 1796654400,
+      "last_ts": 1796654760
     },
     "SPY": {
-      "last_decision": 1796654400,
-      "last_ts": 1796654700
+      "last_decision": 1796655000,
+      "last_ts": 1796655360
     },
     "XAU": {
-      "last_decision": 1796654400,
-      "last_ts": 1796654640
+      "last_decision": 1796655000,
+      "last_ts": 1796655240
     }
   },
   "fx_rate": 64.12899780273438,
