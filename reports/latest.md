@@ -1,22 +1,22 @@
 # SPY / gold paper signal report
 
-Generated 2026-12-04 21:04 UTC. Paper only, not financial advice.
+Generated 2026-12-07 18:50 UTC. Paper only, not financial advice.
 
 ## Careful vs Active vs Coins.ph (all symbols)
 
 | metric | Careful net | Active net | Active net with min fee | Coins.ph net |
 |---|---|---|---|---|
-| N | 0 | 8 | 8 | 2 |
-| trades per symbol-day | 0.000 | 0.667 | 0.667 | 0.167 |
-| win rate | n/a | 0.125 | 0.000 | 0.000 |
-| exp R | n/a | -0.492 | -33.171 | -1.413 |
-| 95% CI low R | n/a | -1.219 | -38.481 | -3.435 |
-| 95% CI high R | n/a | 0.234 | -27.862 | 0.610 |
+| N | 0 | 11 | 11 | 3 |
+| trades per symbol-day | 0.000 | 0.733 | 0.733 | 0.200 |
+| win rate | n/a | 0.182 | 0.000 | 0.000 |
+| exp R | n/a | -0.462 | -34.064 | -1.915 |
+| 95% CI low R | n/a | -1.011 | -37.964 | -3.443 |
+| 95% CI high R | n/a | 0.087 | -30.165 | -0.387 |
 | flag | n/a | insufficient sample | insufficient sample | insufficient sample |
-| total PHP | n/a | -5.927 | -405.927 | -3.570 |
-| max DD PHP | n/a | 8.698 | 405.927 | 3.570 |
-| profit factor | n/a | 0.319 | 0.000 | 0.000 |
-| % positive days | n/a | 0.250 | 0.000 | 0.000 |
+| total PHP | n/a | -7.560 | -557.560 | -7.624 |
+| max DD PHP | n/a | 10.331 | 557.560 | 7.624 |
+| profit factor | n/a | 0.279 | 0.000 | 0.000 |
+| % positive days | n/a | 0.200 | 0.000 | 0.000 |
 
 R uses P/L per unit risk; net includes the account's fees. "net with min fee" charges PHP 25 per side (PHP 50 per trade) to a fee-free account for comparison.
 Coins.ph XAU: live order-book prices when the alert fires (ask to buy, bid to sell), fee 0.15%/side; model legs use the XAU move and a 20 bp spread.
@@ -26,21 +26,21 @@ Coins.ph other symbols (SPY) are simulated: instrument spread/slippage + fee 0.1
 
 | side | N | win rate (net) | exp R net | net PHP | net PHP with min fee |
 |---|---|---|---|---|---|
-| LONG | 3 | 0.000 | -0.769 | -2.897 | -152.897 |
-| SHORT | 5 | 0.200 | -0.327 | -3.030 | -253.030 |
+| LONG | 5 | 0.200 | -0.671 | -4.405 | -254.405 |
+| SHORT | 6 | 0.167 | -0.288 | -3.154 | -303.154 |
 
 ## Active: by entry threshold
 
 | entry threshold | N | win rate (net) | exp R net | net PHP | net PHP with min fee |
 |---|---|---|---|---|---|
-| 7 | 8 | 0.125 | -0.492 | -5.927 | -405.927 |
+| 7 | 11 | 0.182 | -0.462 | -7.560 | -557.560 |
 
 ## Active: by regime alignment
 
 | regime alignment | N | win rate (net) | exp R net | net PHP | net PHP with min fee |
 |---|---|---|---|---|---|
-| False | 3 | 0.000 | -0.769 | -2.897 | -152.897 |
-| True | 5 | 0.200 | -0.327 | -3.030 | -253.030 |
+| False | 5 | 0.200 | -0.671 | -4.405 | -254.405 |
+| True | 6 | 0.167 | -0.288 | -3.154 | -303.154 |
 
 ## Careful: overall
 
@@ -68,20 +68,20 @@ No closed trades yet.
 
 | metric | gross | net | net_with_min_fee |
 |---|---|---|---|
-| n | 8 | 8 | 8 |
-| win_rate | 0.125 | 0.125 | 0.000 |
-| avg_win_php | 2.771 | 2.771 | n/a |
-| avg_loss_php | -1.243 | -1.243 | -50.741 |
-| expectancy_php | -0.741 | -0.741 | -50.741 |
-| expectancy_r | -0.492 | -0.492 | -33.171 |
-| ci95_low_r | -1.219 | -1.219 | -38.481 |
-| ci95_high_r | 0.234 | 0.234 | -27.862 |
+| n | 11 | 11 | 11 |
+| win_rate | 0.182 | 0.182 | 0.000 |
+| avg_win_php | 1.459 | 1.459 | n/a |
+| avg_loss_php | -1.164 | -1.164 | -50.687 |
+| expectancy_php | -0.687 | -0.687 | -50.687 |
+| expectancy_r | -0.462 | -0.462 | -34.064 |
+| ci95_low_r | -1.011 | -1.011 | -37.964 |
+| ci95_high_r | 0.087 | 0.087 | -30.165 |
 | ci_flag | insufficient sample | insufficient sample | insufficient sample |
-| profit_factor | 0.319 | 0.319 | 0.000 |
-| total_php | -5.927 | -5.927 | -405.927 |
-| max_dd_php | 8.698 | 8.698 | 405.927 |
-| max_dd_r | 5.790 | 5.790 | 265.370 |
-| pct_positive_days | 0.250 | 0.250 | 0.000 |
+| profit_factor | 0.279 | 0.279 | 0.000 |
+| total_php | -7.560 | -7.560 | -557.560 |
+| max_dd_php | 10.331 | 10.331 | 557.560 |
+| max_dd_r | 6.932 | 6.932 | 374.709 |
+| pct_positive_days | 0.200 | 0.200 | 0.000 |
 | sharpe | n/a | n/a | n/a |
 
 ### Active: equity curve (net, all symbols)
@@ -92,56 +92,57 @@ No closed trades yet.
 | 2026-12-02 | -1.717 | 999.400 |
 | 2026-12-03 | -3.568 | 995.831 |
 | 2026-12-04 | -1.759 | 994.073 |
+| 2026-12-07 | -1.633 | 992.440 |
 
 ### Active: by symbol
 
 | symbol | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| GC=F | 5 | 0.200 | -0.129 | -0.129 | -1.720 |
-| SPY | 3 | 0.000 | -1.098 | -1.098 | -4.207 |
+| GC=F | 7 | 0.286 | -0.242 | -0.242 | -3.229 |
+| SPY | 4 | 0.000 | -0.847 | -0.847 | -4.331 |
 
 ### Active: by exit reason
 
 | exit reason | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| STOP | 5 | 0.000 | -1.111 | -1.111 | -8.248 |
+| STOP | 6 | 0.000 | -1.119 | -1.119 | -9.903 |
 | TP | 1 | 1.000 | 1.851 | 1.851 | 2.771 |
-| TRAIL | 2 | 0.000 | -0.118 | -0.118 | -0.451 |
+| TRAIL | 4 | 0.250 | -0.055 | -0.055 | -0.427 |
 
 ### Active: by entry hour (ET)
 
 | entry hour (ET) | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| 9 | 2 | 0.000 | -0.604 | -0.604 | -2.548 |
-| 10 | 4 | 0.250 | -0.132 | -0.132 | -0.707 |
+| 9 | 3 | 0.333 | -0.367 | -0.367 | -2.401 |
+| 10 | 6 | 0.167 | -0.296 | -0.296 | -2.487 |
 | 11 | 2 | 0.000 | -1.103 | -1.103 | -2.672 |
 
 ### Active: by entry score
 
 | entry score | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| 7 | 2 | 0.000 | -0.612 | -0.612 | -1.761 |
-| 8 | 3 | 0.333 | 0.219 | 0.219 | 1.119 |
+| 7 | 3 | 0.000 | -0.794 | -0.794 | -3.417 |
+| 8 | 5 | 0.400 | 0.134 | 0.134 | 1.142 |
 | 9 | 3 | 0.000 | -1.124 | -1.124 | -5.285 |
 
 ## Coins.ph: overall
 
 | metric | gross | net | net_with_min_fee |
 |---|---|---|---|
-| n | 2 | 2 | 2 |
-| win_rate | 0.500 | 0.000 | 0.000 |
+| n | 3 | 3 | 3 |
+| win_rate | 0.333 | 0.000 | 0.000 |
 | avg_win_php | 0.671 | n/a | n/a |
-| avg_loss_php | -1.246 | -1.785 | -50.288 |
-| expectancy_php | -0.288 | -1.785 | -50.288 |
-| expectancy_r | -0.401 | -1.413 | -34.179 |
-| ci95_low_r | -1.792 | -3.435 | -56.728 |
-| ci95_high_r | 0.990 | 0.610 | -11.629 |
+| avg_loss_php | -1.904 | -2.541 | -51.046 |
+| expectancy_php | -1.046 | -2.541 | -51.046 |
+| expectancy_r | -0.883 | -1.915 | -35.410 |
+| ci95_low_r | -2.122 | -3.443 | -48.651 |
+| ci95_high_r | 0.356 | -0.387 | -22.169 |
 | ci_flag | insufficient sample | insufficient sample | insufficient sample |
-| profit_factor | 0.538 | 0.000 | 0.000 |
-| total_php | -0.575 | -3.570 | -100.575 |
-| max_dd_php | 1.246 | 3.570 | 100.575 |
-| max_dd_r | 1.111 | 2.825 | 68.357 |
-| pct_positive_days | 0.500 | 0.000 | 0.000 |
+| profit_factor | 0.176 | 0.000 | 0.000 |
+| total_php | -3.138 | -7.624 | -153.138 |
+| max_dd_php | 3.138 | 7.624 | 153.138 |
+| max_dd_r | 2.649 | 5.746 | 106.229 |
+| pct_positive_days | 0.333 | 0.000 | 0.000 |
 | sharpe | n/a | n/a | n/a |
 
 ### Coins.ph: equity curve (net, all symbols)
@@ -150,26 +151,27 @@ No closed trades yet.
 |---|---|---|
 | 2026-12-03 | -2.742 | 997.258 |
 | 2026-12-04 | -0.828 | 996.430 |
+| 2026-12-07 | -4.054 | 992.376 |
 
 ### Coins.ph: by symbol
 
 | symbol | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
 | SPY | 1 | 0.000 | -1.111 | -2.445 | -2.742 |
-| XAU | 1 | 0.000 | 0.308 | -0.381 | -0.828 |
+| XAU | 2 | 0.000 | -0.769 | -1.651 | -4.882 |
 
 ### Coins.ph: by exit reason
 
 | exit reason | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| STOP | 1 | 0.000 | -1.111 | -2.445 | -2.742 |
+| STOP | 2 | 0.000 | -1.479 | -2.683 | -6.796 |
 | TRAIL | 1 | 0.000 | 0.308 | -0.381 | -0.828 |
 
 ### Coins.ph: by entry hour (ET)
 
 | entry hour (ET) | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
-| 9 | 1 | 0.000 | 0.308 | -0.381 | -0.828 |
+| 9 | 2 | 0.000 | -0.769 | -1.651 | -4.882 |
 | 11 | 1 | 0.000 | -1.111 | -2.445 | -2.742 |
 
 ### Coins.ph: by entry score
@@ -177,46 +179,47 @@ No closed trades yet.
 | entry score | N | win rate (net) | exp R gross | exp R net | net PHP |
 |---|---|---|---|---|---|
 | 7 | 1 | 0.000 | 0.308 | -0.381 | -0.828 |
+| 8 | 1 | 0.000 | -1.846 | -2.921 | -4.054 |
 | 9 | 1 | 0.000 | -1.111 | -2.445 | -2.742 |
 
 ## Coins.ph: execution (XAUTPHP)
 
 | metric | value |
 |---|---|
-| trades | 1 |
-| legs live / model | 2 / 0 |
+| trades | 2 |
+| legs live / model | 4 / 0 |
 | fee per side | 0.15% |
-| mean fees per trade (PHP) | 1.499 |
-| quotes logged | 972 |
+| mean fees per trade (PHP) | 1.495 |
+| quotes logged | 1292 |
 | median spread (bp) | 19.996 |
-| median Coins.ph ÷ USD/PHP vs XAU (bp) | -57.164 |
+| median Coins.ph ÷ USD/PHP vs XAU (bp) | -69.925 |
 
 ## Careful: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 238 | 2.678 | 2.538 | 1.192 |
-| 4-6 | 217 | 1.679 | 2.089 | 7.030 |
-| 7-10 | 244 | -2.255 | -2.573 | -0.224 |
-| S>=7 but gate failed | 244 | -2.255 | -2.573 | -0.224 |
+| 0-3 | 321 | 2.039 | 1.576 | 0.275 |
+| 4-6 | 239 | 1.137 | 1.946 | 6.028 |
+| 7-10 | 253 | -2.233 | -3.270 | -2.029 |
+| S>=7 but gate failed | 253 | -2.233 | -3.270 | -2.029 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 263 | -1.149 | -1.103 | 3.405 |
-| 7-10 | 296 | -0.005 | 0.480 | 2.717 |
-| S>=6 but gate failed | 403 | 0.417 | 0.577 | 4.315 |
+| 4-6 | 303 | -0.640 | -0.150 | 3.565 |
+| 7-10 | 370 | -0.331 | -0.369 | 0.905 |
+| S>=6 but gate failed | 482 | 0.293 | 0.675 | 3.680 |
 
 ## Coins.ph: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 138 | 4.294 | 5.266 | 6.097 |
-| 4-6 | 115 | -1.602 | -0.731 | 7.623 |
-| 7-10 | 89 | 2.573 | 2.336 | 0.596 |
-| S>=6 but gate failed | 122 | 1.554 | 0.370 | 0.665 |
+| 0-3 | 224 | 2.957 | 3.002 | 2.931 |
+| 4-6 | 139 | -3.017 | -2.292 | 3.565 |
+| 7-10 | 93 | 3.096 | 2.110 | -1.564 |
+| S>=6 but gate failed | 134 | 0.906 | -0.132 | -0.585 |
 
 ## Benchmark: window buy-and-hold vs each account
 
@@ -227,10 +230,13 @@ No closed trades yet.
 | 2026-12-02 | SPY | 0.136 | 0.000 | 0.000 | 0.000 |
 | 2026-12-03 | SPY | 0.810 | 0.000 | -1.245 | -2.742 |
 | 2026-12-04 | SPY | -0.813 | 0.000 | -1.534 | 0.000 |
+| 2026-12-07 | SPY | -0.579 | 0.000 | -0.124 | 0.000 |
 | 2026-11-30 | GC=F | -0.234 | 0.000 | 0.000 | n/a |
 | 2026-12-01 | GC=F | -1.670 | 0.000 | 2.545 | n/a |
 | 2026-12-02 | GC=F | 0.212 | 0.000 | -1.717 | n/a |
 | 2026-12-03 | GC=F | -0.430 | 0.000 | -2.324 | n/a |
 | 2026-12-04 | GC=F | 3.299 | 0.000 | -0.224 | n/a |
+| 2026-12-07 | GC=F | -0.066 | 0.000 | -1.509 | n/a |
 | 2026-12-03 | XAU | -0.585 | n/a | n/a | 0.000 |
 | 2026-12-04 | XAU | 3.325 | n/a | n/a | -0.828 |
+| 2026-12-07 | XAU | 0.048 | n/a | n/a | -4.054 |
