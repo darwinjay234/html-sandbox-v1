@@ -1,6 +1,6 @@
 # SPY / gold paper signal report
 
-Generated 2026-12-08 18:50 UTC. Paper only, not financial advice.
+Generated 2026-12-08 21:04 UTC. Paper only, not financial advice.
 
 ## Careful vs Active vs Coins.ph (all symbols)
 
@@ -203,27 +203,27 @@ No closed trades yet.
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 397 | 1.974 | 1.562 | 1.439 |
-| 4-6 | 285 | 0.782 | 1.735 | 4.175 |
-| 7-10 | 271 | -2.115 | -3.389 | -2.272 |
-| S>=7 but gate failed | 271 | -2.115 | -3.389 | -2.272 |
+| 4-6 | 307 | 0.882 | 2.029 | 4.600 |
+| 7-10 | 274 | -2.080 | -3.391 | -2.149 |
+| S>=7 but gate failed | 274 | -2.080 | -3.391 | -2.149 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 372 | -0.683 | 0.369 | 2.863 |
-| 7-10 | 441 | -0.747 | -1.300 | -0.957 |
-| S>=6 but gate failed | 571 | -0.082 | 0.165 | 2.291 |
+| 4-6 | 394 | -0.516 | 0.685 | 3.281 |
+| 7-10 | 444 | -0.735 | -1.317 | -0.896 |
+| S>=6 but gate failed | 588 | -0.010 | 0.325 | 2.588 |
 
 ## Coins.ph: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 289 | 2.921 | 3.208 | 4.208 |
-| 4-6 | 192 | -2.207 | -2.138 | 1.225 |
-| 7-10 | 115 | 1.516 | 0.454 | -2.808 |
-| S>=6 but gate failed | 182 | -0.500 | -1.766 | -2.990 |
+| 4-6 | 214 | -1.735 | -1.275 | 2.203 |
+| 7-10 | 118 | 1.502 | 0.339 | -2.504 |
+| S>=6 but gate failed | 199 | -0.246 | -1.047 | -1.324 |
 
 ## Benchmark: window buy-and-hold vs each account
 
@@ -235,7 +235,7 @@ No closed trades yet.
 | 2026-12-03 | SPY | 0.810 | 0.000 | -1.245 | -2.742 |
 | 2026-12-04 | SPY | -0.813 | 0.000 | -1.534 | 0.000 |
 | 2026-12-07 | SPY | -0.303 | 0.000 | -0.124 | 0.000 |
-| 2026-12-08 | SPY | 0.136 | 0.000 | -0.751 | 0.000 |
+| 2026-12-08 | SPY | 0.287 | 0.000 | -0.751 | 0.000 |
 | 2026-11-30 | GC=F | -0.234 | 0.000 | 0.000 | n/a |
 | 2026-12-01 | GC=F | -1.670 | 0.000 | 2.545 | n/a |
 | 2026-12-02 | GC=F | 0.212 | 0.000 | -1.717 | n/a |
