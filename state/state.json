@@ -12,14 +12,39 @@
         "trade_seq": 10
       },
       "SPY": {
-        "cash_php": 495.3821705043042,
+        "cash_php": 0.0,
         "cooldown_until": 1796844300,
         "day": "2026-12-09",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 6
+        "position": {
+          "account": "active",
+          "atr_entry": 1.2035414763102363,
+          "breakeven": false,
+          "entry_decision_ts": 1796844900,
+          "entry_fee": 0.0,
+          "entry_fill": 718.3703502960205,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1796844900,
+          "flatten_at": 1796849400,
+          "fx_rate": 64.05799865722656,
+          "hh": 718.3703502960205,
+          "ll": 718.3703502960205,
+          "notional_php": 495.3821705043042,
+          "qty": 0.010765113336618386,
+          "regime_on": false,
+          "risk_per_unit": 1.8053122144653546,
+          "side": "SHORT",
+          "stop": 720.175662510486,
+          "stop0": 720.175662510486,
+          "symbol": "SPY",
+          "tp": 714.7597258670899,
+          "trade_id": "SPY-20261209-A7",
+          "window_close": 1796850000
+        },
+        "trade_seq": 7
       }
     },
     "careful": {
@@ -83,8 +108,8 @@
       "last_ts": 1796841540
     },
     "SPY": {
-      "last_decision": 1796844000,
-      "last_ts": 1796844360
+      "last_decision": 1796844600,
+      "last_ts": 1796844840
     },
     "XAU": {
       "last_decision": 1796840700,
