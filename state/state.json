@@ -66,51 +66,57 @@
         "trade_seq": 1
       },
       "XAU": {
-        "cash_php": 495.2378057760088,
+        "cash_php": 0.0,
         "cooldown_until": 1796829780,
         "day": "2026-12-09",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
-        "pending": {
-          "atr": 6.342590397336226,
-          "decision_ts": 1796829900,
-          "features": {
-            "bar_ts": 1796829600,
-            "or_high": 3783.8656,
-            "or_low": 3773.28674,
-            "pct_vs_sma": -13.112939242237353,
-            "regime_close": 3797.10009765625,
-            "regime_on": false,
-            "sma200": 4370.155998535156
+        "pending": null,
+        "position": {
+          "account": "coins",
+          "atr_entry": 6.342590397336226,
+          "breakeven": false,
+          "entry_decision_ts": 1796829900,
+          "entry_fee": 0.7417440925252663,
+          "entry_fill": 3809.3497841763487,
+          "entry_score": 7,
+          "entry_threshold": 7,
+          "entry_ts": 1796829900,
+          "flatten_at": 1796840400,
+          "fx_rate": 64.1259994506836,
+          "hh": 3809.3497841763487,
+          "ll": 3809.3497841763487,
+          "notional_php": 494.49606168348356,
+          "qty": 0.0020243138086225632,
+          "regime_on": false,
+          "risk_per_unit": 9.51388559600434,
+          "side": "LONG",
+          "stop": 3799.8358985803443,
+          "stop0": 3799.8358985803443,
+          "symbol": "XAU",
+          "tp": 3828.377555368357,
+          "trade_id": "XAU-20261209-C5",
+          "venue": {
+            "entry_php": 242732.0,
+            "mid": 242489.55,
+            "qty": 0.0020372100163286405,
+            "raw": 3805.54486,
+            "src": "live"
           },
-          "lag_s": 63.29881143569946,
-          "parts": {
-            "above_vwap": 2,
-            "ema_trend": 2,
-            "fresh_trigger": 0,
-            "h1_trend": 1,
-            "macd_hist_pos": 1,
-            "macd_hist_rising": 0,
-            "rsi_zone": 1,
-            "rvol": 0
-          },
-          "score": 7,
-          "side": "BUY",
-          "threshold": 7
+          "window_close": 1796841000
         },
-        "position": null,
-        "trade_seq": 4
+        "trade_seq": 5
       }
     }
   },
   "cursors": {
     "GC=F": {
       "last_decision": 1796829000,
-      "last_ts": 1796829300
+      "last_ts": 1796829360
     },
     "SPY": {
       "last_decision": 1796829600,
-      "last_ts": 1796829900
+      "last_ts": 1796829960
     },
     "XAU": {
       "last_decision": 1796829600,
