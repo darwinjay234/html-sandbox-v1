@@ -4,9 +4,9 @@
       "GC=F": {
         "cash_php": 496.7181590354795,
         "cooldown_until": 1796827860,
-        "day": "2026-12-09",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-10",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 10
@@ -14,9 +14,9 @@
       "SPY": {
         "cash_php": 494.0130855628889,
         "cooldown_until": 1796846820,
-        "day": "2026-12-09",
-        "entries_today": 2,
-        "losses_today": 1,
+        "day": "2026-12-10",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 7
@@ -26,7 +26,7 @@
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-09",
+        "day": "2026-12-10",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -36,7 +36,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-09",
+        "day": "2026-12-10",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -58,7 +58,7 @@
       "SPY": {
         "cash_php": 497.2578169402443,
         "cooldown_until": 1796316480,
-        "day": "2026-12-09",
+        "day": "2026-12-10",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -68,9 +68,9 @@
       "XAU": {
         "cash_php": 492.10929708836363,
         "cooldown_until": 1796831940,
-        "day": "2026-12-09",
-        "entries_today": 2,
-        "losses_today": 1,
+        "day": "2026-12-10",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 5
@@ -80,17 +80,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1796840700,
-      "last_ts": 1796849580
+      "last_ts": 1796908500
     },
     "SPY": {
       "last_decision": 1796849700,
       "last_ts": 1796849940
     },
     "XAU": {
-      "last_decision": 1796840700,
-      "last_ts": 1796850180
+      "last_decision": 1796908800,
+      "last_ts": 1796909040
     }
   },
-  "fx_rate": 64.01000213623047,
+  "fx_rate": 64.01399993896484,
   "version": 2
 }
