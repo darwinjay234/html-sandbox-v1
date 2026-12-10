@@ -12,40 +12,39 @@
         "trade_seq": 11
       },
       "SPY": {
-        "cash_php": 498.9597050882666,
+        "cash_php": 0.0,
         "cooldown_until": 1796925180,
         "day": "2026-12-10",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
-        "pending": {
-          "atr": 1.3364601881478269,
-          "decision_ts": 1796925300,
-          "features": {
-            "bar_ts": 1796925000,
-            "or_high": 725.5800170898438,
-            "or_low": 717.8499755859375,
-            "pct_vs_sma": -1.4220724028836451,
-            "regime_close": 724.75,
-            "regime_on": false,
-            "sma200": 735.2051495361328
-          },
-          "lag_s": 3.050448417663574,
-          "parts": {
-            "above_vwap": 2,
-            "ema_trend": 2,
-            "fresh_trigger": 0,
-            "h1_trend": 1,
-            "macd_hist_pos": 0,
-            "macd_hist_rising": 1,
-            "rsi_zone": 1,
-            "rvol": 1
-          },
-          "score": 8,
+        "pending": null,
+        "position": {
+          "account": "active",
+          "atr_entry": 1.3364601881478269,
+          "breakeven": false,
+          "entry_decision_ts": 1796925300,
+          "entry_fee": 0.0,
+          "entry_fill": 708.1229127960205,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1796925300,
+          "flatten_at": 1796935800,
+          "fx_rate": 64.01399993896484,
+          "hh": 708.1229127960205,
+          "ll": 708.1229127960205,
+          "notional_php": 498.9597050882666,
+          "qty": 0.011007326839574665,
+          "regime_on": false,
+          "risk_per_unit": 2.0046902822217403,
           "side": "SHORT",
-          "threshold": 7
+          "stop": 710.1276030782423,
+          "stop0": 710.1276030782423,
+          "symbol": "SPY",
+          "tp": 704.113532231577,
+          "trade_id": "SPY-20261210-A9",
+          "window_close": 1796936400
         },
-        "position": null,
-        "trade_seq": 8
+        "trade_seq": 9
       }
     },
     "careful": {
