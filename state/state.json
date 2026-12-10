@@ -17,7 +17,33 @@
         "day": "2026-12-10",
         "entries_today": 1,
         "losses_today": 0,
-        "pending": null,
+        "pending": {
+          "atr": 1.3364601881478269,
+          "decision_ts": 1796925300,
+          "features": {
+            "bar_ts": 1796925000,
+            "or_high": 725.5800170898438,
+            "or_low": 717.8499755859375,
+            "pct_vs_sma": -1.4220724028836451,
+            "regime_close": 724.75,
+            "regime_on": false,
+            "sma200": 735.2051495361328
+          },
+          "lag_s": 3.050448417663574,
+          "parts": {
+            "above_vwap": 2,
+            "ema_trend": 2,
+            "fresh_trigger": 0,
+            "h1_trend": 1,
+            "macd_hist_pos": 0,
+            "macd_hist_rising": 1,
+            "rsi_zone": 1,
+            "rvol": 1
+          },
+          "score": 8,
+          "side": "SHORT",
+          "threshold": 7
+        },
         "position": null,
         "trade_seq": 8
       }
@@ -79,16 +105,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1796923200,
-      "last_ts": 1796923620
+      "last_decision": 1796924400,
+      "last_ts": 1796924640
     },
     "SPY": {
-      "last_decision": 1796923800,
-      "last_ts": 1796924220
+      "last_decision": 1796925000,
+      "last_ts": 1796925240
     },
     "XAU": {
-      "last_decision": 1796923800,
-      "last_ts": 1796924160
+      "last_decision": 1796924700,
+      "last_ts": 1796925180
     }
   },
   "fx_rate": 64.01399993896484,
