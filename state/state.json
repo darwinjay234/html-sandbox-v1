@@ -21,7 +21,7 @@
         "position": {
           "account": "active",
           "atr_entry": 2.449800807178449,
-          "breakeven": false,
+          "breakeven": true,
           "entry_decision_ts": 1796916000,
           "entry_fee": 0.0,
           "entry_fill": 716.276269454956,
@@ -31,13 +31,13 @@
           "flatten_at": 1796935800,
           "fx_rate": 64.01399993896484,
           "hh": 716.9677124023438,
-          "ll": 712.760009765625,
+          "ll": 711.1799926757812,
           "notional_php": 494.0130855628889,
           "qty": 0.010774147694639358,
           "regime_on": false,
           "risk_per_unit": 3.6747012107676738,
           "side": "SHORT",
-          "stop": 719.9509706657237,
+          "stop": 716.0795942901382,
           "stop0": 719.9509706657237,
           "symbol": "SPY",
           "tp": 708.9268670334206,
@@ -104,16 +104,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1796917200,
-      "last_ts": 1796917500
+      "last_decision": 1796918100,
+      "last_ts": 1796918460
     },
     "SPY": {
-      "last_decision": 1796917800,
-      "last_ts": 1796918100
+      "last_decision": 1796918700,
+      "last_ts": 1796919060
     },
     "XAU": {
-      "last_decision": 1796917800,
-      "last_ts": 1796918040
+      "last_decision": 1796918700,
+      "last_ts": 1796919000
     }
   },
   "fx_rate": 64.01399993896484,
