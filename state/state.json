@@ -4,9 +4,9 @@
       "GC=F": {
         "cash_php": 496.4946358639135,
         "cooldown_until": 1796916420,
-        "day": "2026-12-10",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-11",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 11
@@ -14,8 +14,8 @@
       "SPY": {
         "cash_php": 499.24727421983135,
         "cooldown_until": 1796931720,
-        "day": "2026-12-10",
-        "entries_today": 2,
+        "day": "2026-12-11",
+        "entries_today": 0,
         "losses_today": 0,
         "pending": null,
         "position": null,
@@ -26,7 +26,7 @@
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-10",
+        "day": "2026-12-11",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -36,7 +36,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-10",
+        "day": "2026-12-11",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -58,7 +58,7 @@
       "SPY": {
         "cash_php": 497.2578169402443,
         "cooldown_until": 1796316480,
-        "day": "2026-12-10",
+        "day": "2026-12-11",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -68,7 +68,7 @@
       "XAU": {
         "cash_php": 492.10929708836363,
         "cooldown_until": 1796831940,
-        "day": "2026-12-10",
+        "day": "2026-12-11",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -80,17 +80,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1796927100,
-      "last_ts": 1796935980
+      "last_ts": 1796994840
     },
     "SPY": {
       "last_decision": 1796936100,
       "last_ts": 1796936340
     },
     "XAU": {
-      "last_decision": 1796927100,
-      "last_ts": 1796936580
+      "last_decision": 1796995200,
+      "last_ts": 1796995440
     }
   },
-  "fx_rate": 64.0999984741211,
+  "fx_rate": 64.00499725341797,
   "version": 2
 }
