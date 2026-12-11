@@ -12,14 +12,39 @@
         "trade_seq": 12
       },
       "SPY": {
-        "cash_php": 499.24727421983135,
+        "cash_php": 0.0,
         "cooldown_until": 1796931720,
         "day": "2026-12-11",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 9
+        "position": {
+          "account": "active",
+          "atr_entry": 1.621028282690485,
+          "breakeven": false,
+          "entry_decision_ts": 1797003300,
+          "entry_fee": 0.0,
+          "entry_fill": 706.9666755218507,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1797003300,
+          "flatten_at": 1797022200,
+          "fx_rate": 64.00499725341797,
+          "hh": 706.9666755218507,
+          "ll": 706.9666755218507,
+          "notional_php": 499.24727421983135,
+          "qty": 0.011033235199589406,
+          "regime_on": false,
+          "risk_per_unit": 2.4315424240357273,
+          "side": "LONG",
+          "stop": 704.535133097815,
+          "stop0": 704.535133097815,
+          "symbol": "SPY",
+          "tp": 711.8297603699222,
+          "trade_id": "SPY-20261211-A10",
+          "window_close": 1797022800
+        },
+        "trade_seq": 10
       }
     },
     "careful": {
@@ -61,7 +86,33 @@
         "day": "2026-12-11",
         "entries_today": 0,
         "losses_today": 0,
-        "pending": null,
+        "pending": {
+          "atr": 1.621028282690485,
+          "decision_ts": 1797003300,
+          "features": {
+            "bar_ts": 1797003000,
+            "or_high": 706.2000122070312,
+            "or_low": 702.0999755859375,
+            "pct_vs_sma": -4.319156942202107,
+            "regime_close": 703.5,
+            "regime_on": false,
+            "sma200": 735.2568994140624
+          },
+          "lag_s": 3.0771079063415527,
+          "parts": {
+            "above_vwap": 2,
+            "ema_trend": 2,
+            "fresh_trigger": 1,
+            "h1_trend": 0,
+            "macd_hist_pos": 1,
+            "macd_hist_rising": 1,
+            "rsi_zone": 1,
+            "rvol": 0
+          },
+          "score": 8,
+          "side": "BUY",
+          "threshold": 7
+        },
         "position": null,
         "trade_seq": 1
       },
@@ -79,16 +130,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797002100,
-      "last_ts": 1797002460
+      "last_decision": 1797002400,
+      "last_ts": 1797002640
     },
     "SPY": {
-      "last_decision": 1797002700,
-      "last_ts": 1797003060
+      "last_decision": 1797003000,
+      "last_ts": 1797003240
     },
     "XAU": {
       "last_decision": 1797002700,
-      "last_ts": 1797003000
+      "last_ts": 1797003180
     }
   },
   "fx_rate": 64.00499725341797,
