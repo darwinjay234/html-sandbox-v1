@@ -31,7 +31,7 @@
           "flatten_at": 1797022200,
           "fx_rate": 64.00499725341797,
           "hh": 706.9666755218507,
-          "ll": 706.9666755218507,
+          "ll": 706.2000122070312,
           "notional_php": 499.24727421983135,
           "qty": 0.011033235199589406,
           "regime_on": false,
@@ -81,40 +81,39 @@
         "trade_seq": 0
       },
       "SPY": {
-        "cash_php": 497.2578169402443,
+        "cash_php": 0.0,
         "cooldown_until": 1796316480,
         "day": "2026-12-11",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
-        "pending": {
-          "atr": 1.621028282690485,
-          "decision_ts": 1797003300,
-          "features": {
-            "bar_ts": 1797003000,
-            "or_high": 706.2000122070312,
-            "or_low": 702.0999755859375,
-            "pct_vs_sma": -4.319156942202107,
-            "regime_close": 703.5,
-            "regime_on": false,
-            "sma200": 735.2568994140624
-          },
-          "lag_s": 3.0771079063415527,
-          "parts": {
-            "above_vwap": 2,
-            "ema_trend": 2,
-            "fresh_trigger": 1,
-            "h1_trend": 0,
-            "macd_hist_pos": 1,
-            "macd_hist_rising": 1,
-            "rsi_zone": 1,
-            "rvol": 0
-          },
-          "score": 8,
-          "side": "BUY",
-          "threshold": 7
+        "pending": null,
+        "position": {
+          "account": "coins",
+          "atr_entry": 1.621028282690485,
+          "breakeven": false,
+          "entry_decision_ts": 1797003300,
+          "entry_fee": 0.7447695710538369,
+          "entry_fill": 706.9666755218507,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1797003300,
+          "flatten_at": 1797022200,
+          "fx_rate": 64.00499725341797,
+          "hh": 706.9666755218507,
+          "ll": 706.9666755218507,
+          "notional_php": 496.5130473691905,
+          "qty": 0.010972809495754977,
+          "regime_on": false,
+          "risk_per_unit": 2.4315424240357273,
+          "side": "LONG",
+          "stop": 704.535133097815,
+          "stop0": 704.535133097815,
+          "symbol": "SPY",
+          "tp": 711.8297603699222,
+          "trade_id": "SPY-20261211-C2",
+          "window_close": 1797022800
         },
-        "position": null,
-        "trade_seq": 1
+        "trade_seq": 2
       },
       "XAU": {
         "cash_php": 492.10929708836363,
