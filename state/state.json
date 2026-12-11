@@ -2,38 +2,13 @@
   "accounts": {
     "active": {
       "GC=F": {
-        "cash_php": 0.0,
-        "cooldown_until": 1796916420,
+        "cash_php": 495.25500702798934,
+        "cooldown_until": 1797000420,
         "day": "2026-12-11",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "active",
-          "atr_entry": 5.102894831867049,
-          "breakeven": false,
-          "entry_decision_ts": 1796997600,
-          "entry_fee": 0.0,
-          "entry_fill": 3741.415702612305,
-          "entry_score": 7,
-          "entry_threshold": 7,
-          "entry_ts": 1796997600,
-          "flatten_at": 1797013200,
-          "fx_rate": 64.00499725341797,
-          "hh": 3748.39990234375,
-          "ll": 3734.800048828125,
-          "notional_php": 496.4946358639135,
-          "qty": 0.002073312245849425,
-          "regime_on": false,
-          "risk_per_unit": 7.654342247800574,
-          "side": "SHORT",
-          "stop": 3749.0700448601056,
-          "stop0": 3749.0700448601056,
-          "symbol": "GC=F",
-          "tp": 3726.107018116704,
-          "trade_id": "GC=F-20261211-A12",
-          "window_close": 1797013800
-        },
+        "position": null,
         "trade_seq": 12
       },
       "SPY": {
