@@ -83,14 +83,14 @@
       "last_ts": 1797360240
     },
     "SPY": {
-      "last_decision": 1797360000,
-      "last_ts": 1797360480
+      "last_decision": 1797361200,
+      "last_ts": 1797361500
     },
     "XAU": {
       "last_decision": 1797359100,
-      "last_ts": 1797359520
+      "last_ts": 1797360540
     }
   },
-  "fx_rate": 64.0199966430664,
+  "fx_rate": 64.06400299072266,
   "version": 2
 }
