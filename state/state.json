@@ -4,9 +4,9 @@
       "GC=F": {
         "cash_php": 495.04046576998553,
         "cooldown_until": 1797260220,
-        "day": "2026-12-14",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-15",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 13
@@ -14,8 +14,8 @@
       "SPY": {
         "cash_php": 502.9187847524907,
         "cooldown_until": 1797269580,
-        "day": "2026-12-14",
-        "entries_today": 2,
+        "day": "2026-12-15",
+        "entries_today": 0,
         "losses_today": 0,
         "pending": null,
         "position": null,
@@ -26,7 +26,7 @@
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-14",
+        "day": "2026-12-15",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -36,7 +36,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-14",
+        "day": "2026-12-15",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -58,7 +58,7 @@
       "SPY": {
         "cash_php": 496.50054425183504,
         "cooldown_until": 1797008760,
-        "day": "2026-12-14",
+        "day": "2026-12-15",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -68,9 +68,9 @@
       "XAU": {
         "cash_php": 488.98834207398727,
         "cooldown_until": 1797258780,
-        "day": "2026-12-14",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-15",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 6
@@ -80,17 +80,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1797272700,
-      "last_ts": 1797281580
+      "last_ts": 1797340500
     },
     "SPY": {
       "last_decision": 1797281700,
       "last_ts": 1797281940
     },
     "XAU": {
-      "last_decision": 1797272700,
-      "last_ts": 1797282180
+      "last_decision": 1797340800,
+      "last_ts": 1797341040
     }
   },
-  "fx_rate": 63.99599838256836,
+  "fx_rate": 64.0199966430664,
   "version": 2
 }
