@@ -56,42 +56,13 @@
         "trade_seq": 0
       },
       "SPY": {
-        "cash_php": 0.0,
-        "cooldown_until": 1797008760,
+        "cash_php": 494.8443820226661,
+        "cooldown_until": 1797445200,
         "day": "2026-12-16",
         "entries_today": 1,
-        "losses_today": 0,
-        "pending": {
-          "decision_ts": 1797444300,
-          "reason": "TIME",
-          "side": "SELL"
-        },
-        "position": {
-          "account": "coins",
-          "atr_entry": 1.3818388170852358,
-          "breakeven": false,
-          "entry_decision_ts": 1797439800,
-          "entry_fee": 0.7436353633327712,
-          "entry_fill": 692.9131752319337,
-          "entry_score": 9,
-          "entry_threshold": 6,
-          "entry_ts": 1797439800,
-          "flatten_at": 1797454200,
-          "fx_rate": 64.06400299072266,
-          "hh": 694.6400146484375,
-          "ll": 691.719970703125,
-          "notional_php": 495.75690888850227,
-          "qty": 0.011168012318855145,
-          "regime_on": false,
-          "risk_per_unit": 2.0727582256278536,
-          "side": "LONG",
-          "stop": 690.8404170063059,
-          "stop0": 690.8404170063059,
-          "symbol": "SPY",
-          "tp": 697.0586916831894,
-          "trade_id": "SPY-20261216-C3",
-          "window_close": 1797454800
-        },
+        "losses_today": 1,
+        "pending": null,
+        "position": null,
         "trade_seq": 3
       },
       "XAU": {
