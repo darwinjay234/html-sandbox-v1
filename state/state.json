@@ -4,9 +4,9 @@
       "GC=F": {
         "cash_php": 492.0066359033334,
         "cooldown_until": 1797439380,
-        "day": "2026-12-16",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-17",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 15
@@ -14,19 +14,31 @@
       "SPY": {
         "cash_php": 502.46624464180474,
         "cooldown_until": 1797445200,
-        "day": "2026-12-16",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-17",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 16
+      }
+    },
+    "bybit": {
+      "XAU": {
+        "cash_php": 500.0,
+        "cooldown_until": null,
+        "day": "2026-12-17",
+        "entries_today": 0,
+        "losses_today": 0,
+        "pending": null,
+        "position": null,
+        "trade_seq": 0
       }
     },
     "careful": {
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-16",
+        "day": "2026-12-17",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -36,7 +48,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-16",
+        "day": "2026-12-17",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -58,9 +70,9 @@
       "SPY": {
         "cash_php": 494.8443820226661,
         "cooldown_until": 1797445200,
-        "day": "2026-12-16",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-17",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 3
@@ -68,7 +80,7 @@
       "XAU": {
         "cash_php": 486.97052628199935,
         "cooldown_until": 1797359700,
-        "day": "2026-12-16",
+        "day": "2026-12-17",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -80,17 +92,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1797445500,
-      "last_ts": 1797454380
+      "last_ts": 1797513300
     },
     "SPY": {
       "last_decision": 1797454500,
       "last_ts": 1797454740
     },
     "XAU": {
-      "last_decision": 1797445500,
-      "last_ts": 1797454980
+      "last_decision": 1797513600,
+      "last_ts": 1797513840
     }
   },
-  "fx_rate": 64.05899810791016,
+  "fx_rate": 64.11299896240234,
   "version": 2
 }
