@@ -310,6 +310,9 @@ def build_report(store: Store, cfg: dict) -> tuple[str, pd.DataFrame]:
             if others:
                 lines += [f"{acc['label']} other symbols ({', '.join(others)}) are simulated: instrument "
                           f"spread/slippage + fee {fee}."]
+        elif acc["paper"]["fee_rate"] > 0 and acc["symbols"]:
+            lines += [f"{acc['label']} ({', '.join(acc['symbols'])}): model fills (instrument spread/slippage) + fee "
+                      f"{acc['paper']['fee_rate'] * 100:g}%/side."]
     lines += [""]
 
     for name, acc in accounts.items():

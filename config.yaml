@@ -48,7 +48,7 @@ instruments:
     costs: {spread_bps: 5, slippage_bps: 2}
     max_data_lag_min: 15
     lag_note: "≈10 min delayed"
-  XAU:                                 # spot gold, live (Twelve Data); Coins.ph decides on it
+  XAU:                                 # spot gold, live (Twelve Data); Coins.ph and Bybit decide on it
     source: twelvedata                 # primary; Yahoo GC=F (price-shifted, ~10 min late) is its backup
     source_symbols: {twelvedata: XAU/USD, yahoo: GC=F}
     calendar: CMES                     # same window as GC=F so the two compare minute for minute
@@ -143,7 +143,8 @@ accounts:
       instrument: XAU                  # the one symbol priced on Coins.ph; other symbols get model fills + fee
       fallback_spread_bps: 20          # "model" fills only (no live quote); measured ~20 bp 2026-12-02
     strategy:                          # Active's rules, long only (spot: no shorting, no leverage); keep in sync
-                                       # except news_blackout, which differs on purpose (with/without news)
+                                       # except news_blackout, which differs on purpose (with/without news);
+                                       # keep in sync with Bybit (except sides)
       sides: [LONG]
       regime_gate: false
       range_break_gate: true
@@ -156,6 +157,26 @@ accounts:
     paper:
       starting_equity_php_per_symbol: 500    # same as Active's gold ledger so PHP numbers compare directly
       fee_rate: 0.0015                 # Coins.ph spot taker fee, tier 0 (market orders), per side
+      min_fee_php: 0
+  bybit:
+    label: Bybit
+    id_tag: B                          # trade ids XAU-20261218-B1
+    symbols: [XAU]                     # gold only: XAUTUSDT perpetual (1 XAUT = 1 oz), decided and priced on XAU spot
+    # No execution block: Bybit's API refuses US IPs (GitHub runners), so fills are XAU + the instrument's
+    # spread/slippage model (5 + 2 bp, conservative vs Bybit's 1-tick book) + the fee below. Funding not modeled.
+    strategy:                          # Coins.ph's rules (Active's + news windows), but LONG and SHORT (perpetual)
+      sides: [LONG, SHORT]
+      regime_gate: false
+      range_break_gate: true
+      entry_score_schedule: [[0, 7], [120, 6]]
+      max_entries_per_day: 2
+      max_losses_per_day: 1
+      time_stop_min: 60
+      news_blackout: true              # same as Coins.ph, the account it is compared with
+    risk: {min_risk_bps: 40}           # wider stop floor: 0.11% round-trip fee ≈ 0.28R (Coins.ph ≈ 1.2R at ~25 bp)
+    paper:
+      starting_equity_php_per_symbol: 500    # same as Coins.ph's XAU ledger so PHP numbers compare directly
+      fee_rate: 0.00055                # Bybit USDT perpetual taker, non-VIP, per side; 1x leverage
       min_fee_php: 0
 
 schedule:

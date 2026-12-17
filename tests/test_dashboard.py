@@ -13,8 +13,8 @@ from tests.conftest import et, fixture_bars
 from tests.test_report import active_trades, known_trades
 
 DAY = "2026-11-25"
-STARTS = {"careful": 500.0, "active": 500.0, "coins": 500.0}
-SYMBOLS_OF = {"careful": ["SPY", "GC=F"], "active": ["SPY", "GC=F"], "coins": ["SPY", "XAU"]}
+STARTS = {"careful": 500.0, "active": 500.0, "coins": 500.0, "bybit": 500.0}
+SYMBOLS_OF = {"careful": ["SPY", "GC=F"], "active": ["SPY", "GC=F"], "coins": ["SPY", "XAU"], "bybit": ["XAU"]}
 
 
 def strict(path):
@@ -197,16 +197,18 @@ def test_write_dashboard_and_backfill(tmp_path, cfg):
     assert manifest["schema"] == 2 and manifest["min_fee_scenario_php"] == 25
     assert [(a["name"], a["label"], a["tag"], a["sides"]) for a in manifest["accounts"]] == \
         [("careful", "Careful", "", ["LONG"]), ("active", "Active", "A", ["LONG", "SHORT"]),
-         ("coins", "Coins.ph", "C", ["LONG"])]
+         ("coins", "Coins.ph", "C", ["LONG"]), ("bybit", "Bybit", "B", ["LONG", "SHORT"])]
     assert manifest["accounts"][1]["entry_scores"] == [7, 6] and manifest["accounts"][1]["max_losses_per_day"] == 1
     assert set(spy["status"]) == {"careful", "active", "coins"} and "venue" not in spy   # Coins.ph SPY: simulated
     assert set(manifest["symbols"]["GC=F"]["status"]) == {"careful", "active"} and "venue" not in spy
-    assert set(manifest["symbols"]["XAU"]["status"]) == {"coins"}
+    assert set(manifest["symbols"]["XAU"]["status"]) == {"coins", "bybit"}
     assert manifest["symbols"]["XAU"]["venue"] is None                   # no quotes logged yet
     coins = manifest["accounts"][2]
     assert coins["symbols"] == ["SPY", "XAU"] and coins["fee_rate"] == 0.0015 and coins["start_php"] == 500
     assert coins["venue"] == {"venue": "coins_ph", "name": "Coins.ph", "symbol": "XAUTPHP", "instrument": "XAU"}
     assert manifest["accounts"][0]["venue"] is None
+    bybit = manifest["accounts"][3]
+    assert bybit["venue"] is None and bybit["fee_rate"] == 0.00055 and bybit["symbols"] == ["XAU"]
     assert {t["account"] for t in manifest["recent_trades"]} == {"careful", "active"}
 
     bundle = strict(folder / "2026-11-25.json")

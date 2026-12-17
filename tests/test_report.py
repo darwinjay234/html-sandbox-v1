@@ -76,8 +76,9 @@ def test_report_files_from_known_trades(tmp_path, cfg):
     assert "insufficient sample" in text
     summary = pd.read_csv(tmp_path / "reports" / "summary.csv")
     assert set(summary["scope"]) == {"all", "SPY", "GC=F"}
-    assert set(summary["account"]) == {"careful", "active", "coins"}
+    assert set(summary["account"]) == {"careful", "active", "coins", "bybit"}
     assert summary[summary["account"] == "coins"]["scope"].unique().tolist() == ["all"]   # no trades yet
+    assert summary[summary["account"] == "bybit"]["scope"].unique().tolist() == ["all"]
     careful = summary[summary["account"] == "careful"]
     row = careful[(careful["scope"] == "all") & (careful["basis"] == "net")].iloc[0]
     assert row["n"] == 4 and row["total_php"] == pytest.approx(0.0)
@@ -114,14 +115,15 @@ def test_comparison_and_active_breakdowns(tmp_path, cfg):
     active_trades(store)
     text, summary = build_report(store, cfg)
     lines = text.splitlines()
-    assert "## Careful vs Active vs Coins.ph (all symbols)" in text
-    # Coins.ph pays a fee rate, so it gets no "net with min fee" column.
-    assert "| metric | Careful net | Active net | Active net with min fee | Coins.ph net |" in lines
-    assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 | 0 |"
+    assert "## Careful vs Active vs Coins.ph vs Bybit (all symbols)" in text
+    # Coins.ph and Bybit pay a fee rate, so they get no "net with min fee" column.
+    assert "| metric | Careful net | Active net | Active net with min fee | Coins.ph net | Bybit net |" in lines
+    assert next(line for line in lines if line.startswith("| N |")) == "| N | 4 | 2 | 2 | 0 | 0 |"
     assert next(line for line in lines if line.startswith("| total PHP |")) == \
-        "| total PHP | 0.000 | 6.000 | -94.000 | n/a |"
+        "| total PHP | 0.000 | 6.000 | -94.000 | n/a | n/a |"
     assert "Coins.ph XAU: live order-book prices when the alert fires" in text
     assert "Coins.ph other symbols (SPY) are simulated: instrument spread/slippage + fee 0.15%/side." in text
+    assert "Bybit (XAU): model fills (instrument spread/slippage) + fee 0.055%/side." in text
     for title in ("## Active: by side", "## Active: by entry threshold", "## Active: by regime alignment"):
         assert title in text
     assert "| SHORT | 1 | 1.000 | 1.600 | 8.000 | -42.000 |" in lines

@@ -2,9 +2,10 @@
 
 A pure-Python, rule-based (no LLM) **paper-trading** signal engine for **SPY** (S&P 500 ETF) and **GC=F**
 (COMEX gold futures). It fetches closed 1-minute bars from Yahoo Finance every 60 seconds, makes a decision on
-every closed 5-minute bar, simulates paper trades in PHP ledgers for three accounts side by side (**Careful**:
-long only, **Active**: long and short, and **Coins.ph**: Active's rules, long only, on SPY and on live spot gold
-(XAU) priced from the Coins.ph XAUT/PHP order book; see [Accounts](#accounts)), and posts alerts to Discord.
+every closed 5-minute bar, simulates paper trades in PHP ledgers for four accounts side by side (**Careful**:
+long only, **Active**: long and short, **Coins.ph**: Active's rules, long only, on SPY and on live spot gold
+(XAU) priced from the Coins.ph XAUT/PHP order book, and **Bybit**: Coins.ph's rules, long and short, gold
+perpetual, wider stops; see [Accounts](#accounts)), and posts alerts to Discord.
 If a Yahoo poll fails, one Twelve Data request fills the gap (see [Data caveats](#data-caveats)).
 
 > **Paper only, not financial advice.** No orders are ever sent anywhere. The numbers are a research log for
@@ -48,7 +49,7 @@ XAU (Coins.ph's live spot gold) uses the GC=F window with a 3 min max lag. Each 
 open - 5 min until close + max lag + 2 min. Event blackouts
 (`event_blackouts.yaml`) block BUYs only.
 
-**News windows (automatic):** accounts with `news_blackout: true` (Careful and Coins.ph; Active trades through
+**News windows (automatic):** accounts with `news_blackout: true` (Careful, Coins.ph and Bybit; Active trades through
 news so the two gold accounts show the difference) open nothing from 15 min before to 30 min after each
 high-impact USD release (NFP, CPI, FOMC, ...), and an open position is closed at the first 5m decision inside
 that window (exit reason `NEWS`). The list comes from the ForexFactory weekly calendar, read once at session
@@ -128,39 +129,41 @@ Bias: BULLISH if score >= 6 and regime ON; BEARISH if score <= 3 or regime OFF; 
 
 ### Accounts
 
-Three paper ledgers trade the same bars. **Careful** is the original rule set above (the top-level `strategy`,
-`risk` and `paper` sections). **Active** and **Coins.ph** (`accounts.active` / `accounts.coins` in
-`config.yaml`) only list what they change:
+Four paper ledgers trade the same bars. **Careful** is the original rule set above (the top-level `strategy`,
+`risk` and `paper` sections). **Active**, **Coins.ph** and **Bybit** (`accounts.active` / `accounts.coins` /
+`accounts.bybit` in `config.yaml`) only list what they change:
 
-| | Careful | Active | Coins.ph |
-|---|---|---|---|
-| Symbols | SPY, GC=F | SPY, GC=F | SPY (simulated: Coins.ph has no SPY) and XAU (live spot gold, Twelve Data) |
-| Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) | LONG only (spot: no shorting) |
-| Rules | as above | the rows below | as Active |
-| Daily regime gate | required (regime ON) | shown as info only | as Active |
-| Opening range | not used | LONG needs close > high of the first 30 min, SHORT close < low (no entries until 10:00 ET for SPY) | as Active |
-| Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after | as Active |
-| Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) | as Active |
-| Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) | as Active |
-| News windows | on | off (trades through news) | on (the only rule that differs from Active) |
-| Risk floor | 10 bp of fill | 20 bp of fill | as Active |
-| Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 per symbol (PHP 1,000 in all) |
-| Prices | instrument + spread/slippage | instrument + spread/slippage | XAU: Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires; SPY: SPY + spread/slippage (simulated) |
-| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) | 0.15% per side (Coins.ph spot taker, tier 0), on both symbols |
-| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` | `XAU-20261125-C1`, `SPY-20261125-C1` |
-| Alert tag | `[CAREFUL]` | `[ACTIVE]` | `[COINS.PH]` |
+| | Careful | Active | Coins.ph | Bybit |
+|---|---|---|---|---|
+| Symbols | SPY, GC=F | SPY, GC=F | SPY (simulated: Coins.ph has no SPY) and XAU (live spot gold, Twelve Data) | XAU only |
+| Sides | LONG only | LONG and SHORT (the side with the higher score wins; SHORT mirrors every score item) | LONG only (spot: no shorting) | LONG and SHORT (perpetual) |
+| Rules | as above | the rows below | as Active | as Coins.ph |
+| Daily regime gate | required (regime ON) | shown as info only | as Active | as Coins.ph |
+| Opening range | not used | LONG needs close > high of the first 30 min, SHORT close < low (no entries until 10:00 ET for SPY) | as Active | as Coins.ph |
+| Min entry score | 7 | 7 for the first entry; 6 if the first entry comes 2 h or more after entries open; 7 again after | as Active | as Coins.ph |
+| Entries / losses per day | 2 / no limit | 2 / 1 (stops for the day after a losing trade) | as Active | as Coins.ph |
+| Time stop | none | exit after 60 min if not at breakeven and not in profit (`TIME`) | as Active | as Coins.ph |
+| News windows | on | off (trades through news) | on (the only rule that differs from Active) | on |
+| Risk floor | 10 bp of fill | 20 bp of fill | as Active | 40 bp of fill |
+| Money | PHP 500 per symbol | PHP 500 per symbol | PHP 500 per symbol (PHP 1,000 in all) | PHP 500 |
+| Prices | instrument + spread/slippage | instrument + spread/slippage | XAU: Coins.ph XAUT/PHP ask (buy) / bid (sell) when the alert fires; SPY: SPY + spread/slippage (simulated) | XAU + 5 bp spread / 2 bp slippage (model) |
+| Fees | PHP 25 per side | none (the report also shows it with PHP 25 per side: `net_with_min_fee`) | 0.15% per side (Coins.ph spot taker, tier 0), on both symbols | 0.055% per side (Bybit perpetual taker, non-VIP) |
+| Trade ids | `SPY-20261125-1` | `SPY-20261125-A1` | `XAU-20261125-C1`, `SPY-20261125-C1` | `XAU-20261125-B1` |
+| Alert tag | `[CAREFUL]` | `[ACTIVE]` | `[COINS.PH]` | `[BYBIT]` |
 
 A SHORT is the long math with the sign flipped: it sells at the next open (fill below the raw price), the stop
 is above the fill, the target below, breakeven once the lowest low reaches fill - 1R, then the stop trails at
 lowest low + 2 x ATR and never moves up. Exits are `COVER` (EOD, SIGNAL when the short score is <= 3, TIME,
 or STOP / TRAIL / TP on the 1m bars). The ledger reserves 100% of the cash as the short's notional and gets
 notional + P/L back at the exit (no leverage, no borrow fees). Alerts and digests are tagged `[CAREFUL]` /
-`[ACTIVE]` / `[COINS.PH]`; the bias of the two-sided account is BULLISH or BEARISH for whichever side scores >= 6 and higher.
+`[ACTIVE]` / `[COINS.PH]` / `[BYBIT]`; the bias of a two-sided account is BULLISH or BEARISH for whichever side scores >= 6 and higher.
 
 **How to read the comparison** (first table of `reports/latest.md` and the dashboard's Performance panel):
 compare *Careful net* with *Active net with min fee* for the same costs, and *Active net* to see what a broker
 without a minimum fee would give. Gross R (fee-free) tells you whether the signals have an edge at all.
 *Coins.ph net* is what the gold trades would really have paid on Coins.ph, plus the simulated SPY trades.
+Compare *Coins.ph* with *Bybit* on the XAU scope (Bybit trades gold only); for like-for-like, use Bybit's
+"by side" LONG rows, since Coins.ph can't short.
 
 #### Coins.ph account (what Coins.ph would really pay)
 
@@ -192,6 +195,25 @@ without a minimum fee would give. Gross R (fee-free) tells you whether the signa
 - **Costs:** spread ~20 bp + 2 x 0.15% fee is about **0.5% per round trip, ≈ 1.7R** at the usual ~30 bp risk.
   With 2R targets that needs roughly a **90% win rate** to break even. Don't go live unless *Coins.ph net* is
   positive after at least 30 trades.
+
+#### Bybit account (gold perpetual, long and short)
+
+- **What it models:** the same gold alerts traded on Bybit's XAUTUSDT perpetual (1 XAUT = 1 oz) instead of
+  Coins.ph spot. Coins.ph's rules, but it can also short, and its stops are wider.
+- **Why model fills:** Bybit's API returns HTTP 403 to US IPs, including GitHub's runners. So there is no live
+  quote: fills are the XAU price plus XAU's spread/slippage model (5 bp spread, 2 bp slippage), plus the fee.
+- **Costs are conservative:** about 9 bp per round trip from the model (≈ 0.22R at the 40 bp floor), more than
+  Bybit's 1-tick book. The taker fee is 0.055% per side (non-VIP), 0.11% per round trip.
+- **Why a 40 bp stop floor:** at 40 bp the 0.11% round-trip fee is ≈ 0.28R (Coins.ph's costs are ≈ 1.2R at its
+  ~25 bp stops). Sizing uses all the ledger's cash, so a full stop costs about PHP 2-2.5.
+- **Funding is ignored.** The 16:00 UTC funding falls inside the gold window, but at ~0.003% per 4 h it is about
+  PHP 0.02 a trade.
+- **1x isolated margin:** no leverage, the position is the ledger's cash.
+- **Minimum order:** the real minimum is 0.002 XAUT (5 USDT min notional), so PHP 500 is marginal, and too small
+  above about $3,900/oz.
+- **Not included:** the cost of turning PHP into USDT and back.
+- **Decisions and prices use XAU spot,** not the perpetual's own price.
+- **Paper only:** the PH SEC advisory (Aug 2025) names Bybit as unlicensed in the Philippines.
 
 **Honest expectations:** both accounts together are expected to trade about **2 times a day** across both
 symbols, often less. Don't read anything into fewer than **30 trades** per account, and don't tune before about
@@ -312,9 +334,9 @@ summary to a monthly `#signals-YYYY-MM` channel. HOLD decisions are never posted
 
 `reports/latest.md` is rebuilt at the end of every session:
 
-- **Careful vs Active vs Coins.ph**: the three accounts side by side (net, and Active with the PHP 25/side fee),
-  plus trades per symbol-day; then Active by side, by entry threshold and by regime alignment (a LONG with the
-  regime ON or a SHORT with it OFF).
+- **Careful vs Active vs Coins.ph vs Bybit**: the four accounts side by side (net, and Active with the PHP
+  25/side fee), plus trades per symbol-day; then Active and Bybit by side, by entry threshold and by regime
+  alignment (a LONG with the regime ON or a SHORT with it OFF).
 - **Coins.ph: execution (XAUTPHP)**: XAU trades, live / model legs, fee per side, mean fees per trade, quotes
   logged, median spread and the median gap between Coins.ph ÷ USD/PHP and XAU (bp).
 - **Per account, gross vs net (vs net with min fee)**: N, win rate, average win/loss, expectancy (PHP and R), 95% CI of the mean R
@@ -351,13 +373,13 @@ tab or press **Refresh**. If you were on the newest day it follows the next one 
 | Control | Default | What it does |
 |---|---|---|
 | Symbol / Day | SPY / newest day | which archived day to chart |
-| Account All / Careful / Active / Coins.ph | All | which account's status cards, trades, signals and markers to show (the comparison table always shows all). Coins.ph cards add the last Coins.ph bid/ask and its gap to the GC=F chart; Recent trades has a Coins.ph PHP column (entry -> exit, "(model)" unless both legs were live) |
+| Account All / Careful / Active / Coins.ph / Bybit | All | which account's status cards, trades, signals and markers to show (the comparison table always shows all). Coins.ph cards add the last Coins.ph bid/ask and its gap to the GC=F chart; Recent trades has a Coins.ph PHP column (entry -> exit, "(model)" unless both legs were live) |
 | Bars 1m / 5m | 5m | 5m bars are built from the 1m bars like the engine (epoch-aligned buckets) |
 | Style Candles / Baseline | Candles | Baseline colors the close above/below the day's first open (dotted "Open" line) |
 | Time ET / PH | ET | axis and table times in New York or Manila time |
 | Theme | your system setting | dark / light |
 | Support/Resistance | on | yellow price lines, labelled R/S + number of touches (thicker at 3+) |
-| Trades | on | entry / exit markers: LONG `BUY` arrow up below the bar, SHORT `SHORT` arrow down above it, exits the other way with reason and R; Active's markers start with `A`, Coins.ph's with `C` (on the GC=F scale). Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
+| Trades | on | entry / exit markers: LONG `BUY` arrow up below the bar, SHORT `SHORT` arrow down above it, exits the other way with reason and R; Active's markers start with `A`, Coins.ph's with `C`, Bybit's with `B` (on the GC=F scale). Entry, Stop, Target and Exit lines for the clicked trade, else today's open position, else the day's last trade |
 | VWAP | on | the engine's session VWAP |
 | Trend channel | off | regression channel over the day's last 5m bars; the legend shows its direction and r² |
 | EMA 9/21 | off | the engine's EMA fast/slow |
@@ -456,3 +478,5 @@ served from.
     unused and a new XAU ledger starts at PHP 500.
 18. [ ] Each December: extend `news_fallback.yaml` with next year's FOMC / NFP / CPI dates (links at the top of
     the file).
+19. [ ] After merging Bybit: nothing to run; the first session adds a PHP 500 Bybit XAU ledger; judge after
+    about 30 trades.
