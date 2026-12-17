@@ -30,8 +30,8 @@
           "entry_ts": 1797527700,
           "flatten_at": 1797540600,
           "fx_rate": 64.11299896240234,
-          "hh": 715.3907170410157,
-          "ll": 714.9500122070312,
+          "hh": 715.4299926757812,
+          "ll": 714.7999877929688,
           "notional_php": 502.46624464180474,
           "qty": 0.010955129079544365,
           "regime_on": false,
@@ -111,8 +111,8 @@
           "entry_ts": 1797527700,
           "flatten_at": 1797540600,
           "fx_rate": 64.11299896240234,
-          "hh": 715.3907170410157,
-          "ll": 715.3907170410157,
+          "hh": 715.4299926757812,
+          "ll": 714.7999877929688,
           "notional_php": 494.1032271818932,
           "qty": 0.010772792580834634,
           "regime_on": false,
@@ -128,29 +128,61 @@
         "trade_seq": 4
       },
       "XAU": {
-        "cash_php": 486.97052628199935,
+        "cash_php": 0.0,
         "cooldown_until": 1797359700,
         "day": "2026-12-17",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 7
+        "position": {
+          "account": "coins",
+          "atr_entry": 4.863605789493315,
+          "breakeven": false,
+          "entry_decision_ts": 1797528000,
+          "entry_fee": 0.7293617468027946,
+          "entry_fill": 3696.66598376594,
+          "entry_score": 7,
+          "entry_threshold": 6,
+          "entry_ts": 1797528000,
+          "flatten_at": 1797531600,
+          "fx_rate": 64.11299896240234,
+          "hh": 3696.66598376594,
+          "ll": 3696.66598376594,
+          "notional_php": 486.24116453519656,
+          "qty": 0.002051612893034833,
+          "regime_on": false,
+          "risk_per_unit": 7.39333196753188,
+          "side": "LONG",
+          "stop": 3689.272651798408,
+          "stop0": 3689.272651798408,
+          "symbol": "XAU",
+          "tp": 3711.4526477010036,
+          "trade_id": "XAU-20261217-C8",
+          "venue": {
+            "entry_php": 236072.0,
+            "mid": 235836.25,
+            "qty": 0.0020597155297332873,
+            "raw": 3692.97436,
+            "src": "live"
+          },
+          "window_close": 1797532200
+        },
+        "trade_seq": 8
       }
     }
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797526800,
-      "last_ts": 1797527040
+      "last_decision": 1797527100,
+      "last_ts": 1797527400
     },
     "SPY": {
-      "last_decision": 1797527400,
-      "last_ts": 1797527640
+      "last_decision": 1797527700,
+      "last_ts": 1797528060
     },
     "XAU": {
-      "last_decision": 1797527100,
-      "last_ts": 1797527580
+      "last_decision": 1797527700,
+      "last_ts": 1797527940
     }
   },
   "fx_rate": 64.11299896240234,
