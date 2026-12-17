@@ -358,7 +358,7 @@ def gold_day(data_dir, accounts=None, venue_fails=None):
 
 @pytest.fixture(scope="module")
 def gold_runs(tmp_path_factory):
-    """Same gold day three ways: without the Coins.ph account, with a working venue and with a failing one."""
+    """Same gold day three ways: without Coins.ph and Bybit, with a working Coins.ph venue and with a failing one."""
     runs = {}
     for key, accounts, fails in (("none", ["careful", "active"], None), ("live", None, False), ("down", None, True)):
         data_dir = tmp_path_factory.mktemp(f"gold_{key}")
@@ -389,7 +389,7 @@ def test_coins_trades_at_live_venue_prices(gold_runs):
     assert any("Coins.ph XAUT/PHP: sell at PHP" in text for text in notifier.alerts)
     signals = pd.read_csv(data_dir / "logs" / "signals" / "2026-11.csv")
     order = signals.groupby(["decision_ts", "symbol"])["account"].apply(list)
-    assert order.map(lambda names: names in (["careful", "active"], ["coins"])).all()
+    assert order.map(lambda names: names in (["careful", "active"], ["coins", "bybit"])).all()
     assert set(signals.loc[signals["account"] == "coins", "symbol"]) == {"XAU"}
     assert set(signals.loc[signals["symbol"] == "XAU", "source"]) == {"twelvedata"}
 
@@ -415,6 +415,20 @@ def test_coins_venue_outage_uses_model_prices(gold_runs):
     assert venue.calls > 0 and len(coins) >= 1 and (coins["venue_src"] == "model/model").all()
     assert not (data_dir / "logs" / "quotes").exists()
     assert (data_dir / "reports" / "latest.md").exists()
+
+
+def test_bybit_trades_xau_with_model_fills_and_bybit_fee(gold_runs):
+    data_dir, notifier, _ = gold_runs["live"]
+    trades = pd.read_csv(data_dir / "logs" / "trades.csv")
+    bybit = trades[trades["account"] == "bybit"].reset_index(drop=True)
+    assert len(bybit) >= 1 and bybit["trade_id"].str.match(r"^XAU-20261125-B\d+$").all()
+    assert (bybit["side"] == "SHORT").any() and bybit["venue_src"].isna().all()
+    legs = bybit["qty"] * (bybit["entry_fill"] + bybit["exit_fill"]) * bybit["fx_rate"]
+    assert bybit["fees_php"].to_numpy() == pytest.approx((0.00055 * legs).to_numpy())
+    assert (bybit["risk_per_unit"] / bybit["entry_fill"] >= 0.0040 - 1e-12).all()
+    assert any(text.startswith("**[BYBIT] ") for text in notifier.alerts)
+    down = pd.read_csv(gold_runs["down"][0] / "logs" / "trades.csv")
+    assert down[down["account"] == "bybit"].reset_index(drop=True).equals(bybit)
 
 
 # ----- Twelve Data backup during a Yahoo outage ------------------------------------------------------------

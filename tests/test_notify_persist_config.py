@@ -160,7 +160,7 @@ def test_config_validation(cfg):
 
 def test_resolve_accounts_merges_overrides(cfg):
     accounts = resolve_accounts(cfg)
-    assert list(accounts) == ["careful", "active", "coins"]
+    assert list(accounts) == ["careful", "active", "coins", "bybit"]
     careful, active, coins = accounts["careful"], accounts["active"], accounts["coins"]
     assert careful["strategy"]["sides"] == ["LONG"] and careful["strategy"]["regime_gate"] is True
     assert careful["risk"] == cfg["risk"] and careful["id_tag"] == ""
@@ -175,6 +175,16 @@ def test_resolve_accounts_merges_overrides(cfg):
     assert coins["paper"]["fee_rate"] == 0.0015 and coins["paper"]["starting_equity_php_per_symbol"] == 500
     spy_only = dict(cfg, instruments={"SPY": cfg["instruments"]["SPY"]})
     assert resolve_accounts(spy_only)["coins"]["symbols"] == ["SPY"]     # simulated SPY, no venue instrument
+    bybit = accounts["bybit"]
+    assert bybit["symbols"] == ["XAU"] and bybit["id_tag"] == "B" and bybit["label"] == "Bybit"
+    assert bybit["execution"] is None
+    assert bybit["risk"]["min_risk_bps"] == 40 and bybit["risk"]["atr_mult"] == cfg["risk"]["atr_mult"]
+    assert bybit["paper"]["fee_rate"] == 0.00055 and bybit["paper"]["min_fee_php"] == 0
+    assert bybit["paper"]["starting_equity_php_per_symbol"] == 500
+    # Bybit runs Coins.ph's rules, long and short: keep the two strategy blocks in sync
+    without_sides = lambda acc: {k: v for k, v in acc["strategy"].items() if k != "sides"}
+    assert without_sides(bybit) == without_sides(coins) and bybit["strategy"]["sides"] == ["LONG", "SHORT"]
+    assert resolve_accounts(spy_only)["bybit"]["symbols"] == []
     assert "accounts" in cfg and "resolved" not in cfg                     # nothing stored back in cfg
     no_accounts = {key: value for key, value in cfg.items() if key != "accounts"}
     validate_config(no_accounts)
@@ -204,6 +214,7 @@ def test_resolve_accounts_merges_overrides(cfg):
     (lambda a: a["coins"].update(symbols=["SPY"]), "instrument"),
     (lambda a: a["coins"]["execution"].pop("instrument"), "execution"),
     (lambda a: a["active"]["strategy"].update(news_blackout="yes"), "news_blackout"),
+    (lambda a: a["bybit"].update(id_tag="C"), "id_tag"),
 ])
 def test_account_validation(cfg, change, match):
     bad = copy.deepcopy(cfg)
@@ -220,7 +231,7 @@ def test_news_config_validation(cfg):
         with pytest.raises(ValueError, match=match):
             validate_config(dict(cfg, news=dict(cfg["news"], **change)))
     accounts = resolve_accounts(cfg)
-    assert [accounts[name]["strategy"]["news_blackout"] for name in accounts] == [True, False, True]
+    assert [accounts[name]["strategy"]["news_blackout"] for name in accounts] == [True, False, True, True]
 
 
 def test_session_start_news_line_only_with_a_source():
@@ -240,7 +251,7 @@ def test_backup_config_validation(cfg):
     with pytest.raises(ValueError, match="XAU.source twelvedata needs data.twelvedata"):
         validate_config(dict(cfg, data=no_td))
     validate_config(dict(cfg, data=no_td, instruments={k: v for k, v in cfg["instruments"].items() if k != "XAU"},
-                         accounts={k: v for k, v in cfg["accounts"].items() if k != "coins"}))
+                         accounts={k: v for k, v in cfg["accounts"].items() if k not in ("coins", "bybit")}))
     backup = data["backup"]
     for change, match in (({"twelvedata": None}, "needs data.twelvedata"),
                           ({"twelvedata": {"base_url": "https://x", "warmup_days": 3}}, "api_key_env"),
