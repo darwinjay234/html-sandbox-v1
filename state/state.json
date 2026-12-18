@@ -12,38 +12,13 @@
         "trade_seq": 17
       },
       "SPY": {
-        "cash_php": 0.0,
-        "cooldown_until": 1797540840,
+        "cash_php": 505.4766498050268,
+        "cooldown_until": 1797609720,
         "day": "2026-12-18",
         "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": {
-          "account": "active",
-          "atr_entry": 1.1096193559868204,
-          "breakeven": true,
-          "entry_decision_ts": 1797607200,
-          "entry_fee": 0.0,
-          "entry_fill": 719.8899494781494,
-          "entry_score": 8,
-          "entry_threshold": 7,
-          "entry_ts": 1797607200,
-          "flatten_at": 1797627000,
-          "fx_rate": 64.0999984741211,
-          "hh": 722.4299926757812,
-          "ll": 719.5599975585938,
-          "notional_php": 503.27584229196253,
-          "qty": 0.010906413388649663,
-          "regime_on": false,
-          "risk_per_unit": 1.6644290339802306,
-          "side": "LONG",
-          "stop": 720.2107539638076,
-          "stop0": 718.2255204441692,
-          "symbol": "SPY",
-          "tp": 723.2188075461099,
-          "trade_id": "SPY-20261218-A19",
-          "window_close": 1797627600
-        },
+        "position": null,
         "trade_seq": 19
       }
     },
@@ -136,14 +111,14 @@
           "entry_ts": 1797607200,
           "flatten_at": 1797627000,
           "fx_rate": 64.0999984741211,
-          "hh": 722.4299926757812,
+          "hh": 722.97998046875,
           "ll": 719.5599975585938,
           "notional_php": 493.12702400017605,
           "qty": 0.010686479908050966,
           "regime_on": false,
           "risk_per_unit": 1.6644290339802306,
           "side": "LONG",
-          "stop": 720.2107539638076,
+          "stop": 720.7607417567764,
           "stop0": 718.2255204441692,
           "symbol": "SPY",
           "tp": 723.2188075461099,
@@ -166,16 +141,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797607200,
-      "last_ts": 1797607500
-    },
-    "SPY": {
-      "last_decision": 1797607800,
-      "last_ts": 1797608160
-    },
-    "XAU": {
       "last_decision": 1797607800,
       "last_ts": 1797608100
+    },
+    "SPY": {
+      "last_decision": 1797608400,
+      "last_ts": 1797608760
+    },
+    "XAU": {
+      "last_decision": 1797608400,
+      "last_ts": 1797608700
     }
   },
   "fx_rate": 64.0999984741211,
