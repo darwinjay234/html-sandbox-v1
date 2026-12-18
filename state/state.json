@@ -78,61 +78,29 @@
         "trade_seq": 6
       },
       "XAU": {
-        "cash_php": 0.0,
-        "cooldown_until": 1797531480,
+        "cash_php": 484.8500297719217,
+        "cooldown_until": 1797618900,
         "day": "2026-12-18",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "coins",
-          "atr_entry": 4.114016804983239,
-          "breakeven": false,
-          "entry_decision_ts": 1797615900,
-          "entry_fee": 0.7293892234902728,
-          "entry_fill": 3658.8158791760825,
-          "entry_score": 7,
-          "entry_threshold": 6,
-          "entry_ts": 1797615900,
-          "flatten_at": 1797618000,
-          "fx_rate": 64.0999984741211,
-          "hh": 3663.23989,
-          "ll": 3652.94326,
-          "notional_php": 486.25948232681776,
-          "qty": 0.00207333514269161,
-          "regime_on": false,
-          "risk_per_unit": 7.3176317583521655,
-          "side": "LONG",
-          "stop": 3651.4982474177305,
-          "stop0": 3651.4982474177305,
-          "symbol": "XAU",
-          "tp": 3673.451142692787,
-          "trade_id": "XAU-20261218-C9",
-          "venue": {
-            "entry_php": 233603.9,
-            "mid": 233370.55,
-            "qty": 0.0020815554976899692,
-            "raw": 3655.16104,
-            "src": "live"
-          },
-          "window_close": 1797618600
-        },
+        "position": null,
         "trade_seq": 9
       }
     }
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797616800,
-      "last_ts": 1797617280
+      "last_decision": 1797617100,
+      "last_ts": 1797617460
     },
     "SPY": {
-      "last_decision": 1797617400,
-      "last_ts": 1797617880
+      "last_decision": 1797617700,
+      "last_ts": 1797618060
     },
     "XAU": {
-      "last_decision": 1797617400,
-      "last_ts": 1797617820
+      "last_decision": 1797617700,
+      "last_ts": 1797617940
     }
   },
   "fx_rate": 64.0999984741211,
