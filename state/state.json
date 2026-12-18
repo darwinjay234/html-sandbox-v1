@@ -91,16 +91,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797617100,
-      "last_ts": 1797617460
+      "last_decision": 1797618000,
+      "last_ts": 1797618420
     },
     "SPY": {
-      "last_decision": 1797617700,
-      "last_ts": 1797618060
+      "last_decision": 1797618600,
+      "last_ts": 1797619020
     },
     "XAU": {
-      "last_decision": 1797617700,
-      "last_ts": 1797617940
+      "last_decision": 1797618300,
+      "last_ts": 1797618720
     }
   },
   "fx_rate": 64.0999984741211,
