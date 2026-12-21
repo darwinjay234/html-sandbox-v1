@@ -1,6 +1,6 @@
 # SPY / gold paper signal report
 
-Generated 2026-12-21 18:50 UTC. Paper only, not financial advice.
+Generated 2026-12-21 21:04 UTC. Paper only, not financial advice.
 
 ## Careful vs Active vs Coins.ph vs Bybit (all symbols)
 
@@ -302,28 +302,28 @@ No closed trades yet.
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 1044 | -1.024 | -2.750 | -5.935 |
-| 4-6 | 600 | 0.299 | 0.800 | 2.417 |
-| 7-10 | 568 | -0.273 | 0.087 | 2.946 |
-| S>=7 but gate failed | 568 | -0.273 | 0.087 | 2.946 |
+| 0-3 | 1048 | -1.011 | -2.720 | -5.859 |
+| 4-6 | 604 | 0.311 | 0.827 | 2.463 |
+| 7-10 | 585 | -0.247 | 0.119 | 2.857 |
+| S>=7 but gate failed | 585 | -0.247 | 0.119 | 2.857 |
 
 ## Active: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
 | 0-3 | 0 | n/a | n/a | n/a |
-| 4-6 | 820 | 0.839 | 2.686 | 4.303 |
-| 7-10 | 1252 | 1.057 | 2.264 | 5.685 |
-| S>=6 but gate failed | 1489 | 0.973 | 2.197 | 4.658 |
+| 4-6 | 827 | 0.815 | 2.648 | 4.226 |
+| 7-10 | 1270 | 1.046 | 2.238 | 5.595 |
+| S>=6 but gate failed | 1511 | 0.958 | 2.160 | 4.540 |
 
 ## Coins.ph: signal quality (forward return in the signal's direction, bps)
 
 | score bucket | N | +15m | +30m | +60m |
 |---|---|---|---|---|
-| 0-3 | 939 | -0.963 | -2.697 | -5.760 |
-| 4-6 | 509 | -0.526 | -0.245 | 1.383 |
-| 7-10 | 407 | 0.819 | 1.853 | 3.781 |
-| S>=6 but gate failed | 565 | -0.686 | -0.405 | 1.216 |
+| 0-3 | 943 | -0.948 | -2.664 | -5.676 |
+| 4-6 | 513 | -0.503 | -0.198 | 1.460 |
+| 7-10 | 424 | 0.811 | 1.831 | 3.630 |
+| S>=6 but gate failed | 582 | -0.648 | -0.360 | 1.168 |
 
 ## Bybit: signal quality (forward return in the signal's direction, bps)
 
@@ -353,7 +353,7 @@ No closed trades yet.
 | 2026-12-16 | SPY | 0.606 | 0.000 | -0.171 | -1.656 | n/a |
 | 2026-12-17 | SPY | 2.006 | 0.000 | 0.810 | -0.978 | n/a |
 | 2026-12-18 | SPY | 1.441 | 0.000 | 1.064 | -1.917 | n/a |
-| 2026-12-21 | SPY | -0.083 | 0.000 | -1.135 | 0.000 | n/a |
+| 2026-12-21 | SPY | 0.077 | 0.000 | -1.135 | 0.000 | n/a |
 | 2026-11-30 | GC=F | -0.234 | 0.000 | 0.000 | n/a | n/a |
 | 2026-12-01 | GC=F | -1.670 | 0.000 | 2.545 | n/a | n/a |
 | 2026-12-02 | GC=F | 0.212 | 0.000 | -1.717 | n/a | n/a |
