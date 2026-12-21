@@ -2,38 +2,13 @@
   "accounts": {
     "active": {
       "GC=F": {
-        "cash_php": 0.0,
-        "cooldown_until": 1797608340,
+        "cash_php": 490.05337280322675,
+        "cooldown_until": 1797864420,
         "day": "2026-12-21",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "active",
-          "atr_entry": 4.715001704195391,
-          "breakeven": true,
-          "entry_decision_ts": 1797862500,
-          "entry_fee": 0.0,
-          "entry_fill": 3638.6619138061524,
-          "entry_score": 8,
-          "entry_threshold": 7,
-          "entry_ts": 1797862500,
-          "flatten_at": 1797877200,
-          "fx_rate": 64.24500274658203,
-          "hh": 3644.699951171875,
-          "ll": 3629.39990234375,
-          "notional_php": 490.2739961014724,
-          "qty": 0.002097286696622244,
-          "regime_on": false,
-          "risk_per_unit": 7.277323827612305,
-          "side": "SHORT",
-          "stop": 3638.6619138061524,
-          "stop0": 3645.9392376337646,
-          "symbol": "GC=F",
-          "tp": 3624.107266150928,
-          "trade_id": "GC=F-20261221-A18",
-          "window_close": 1797877800
-        },
+        "position": null,
         "trade_seq": 18
       },
       "SPY": {
@@ -146,7 +121,7 @@
     },
     "SPY": {
       "last_decision": 1797863700,
-      "last_ts": 1797864060
+      "last_ts": 1797864120
     },
     "XAU": {
       "last_decision": 1797863700,
