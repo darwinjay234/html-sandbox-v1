@@ -29,7 +29,33 @@
         "day": "2026-12-22",
         "entries_today": 0,
         "losses_today": 0,
-        "pending": null,
+        "pending": {
+          "atr": 4.545656104044356,
+          "decision_ts": 1797948300,
+          "features": {
+            "bar_ts": 1797948000,
+            "or_high": 3586.41466,
+            "or_low": 3575.64272,
+            "pct_vs_sma": -15.521338840524512,
+            "regime_close": 3635.89990234375,
+            "regime_on": false,
+            "sma200": 4303.926994628906
+          },
+          "lag_s": 63.136197090148926,
+          "parts": {
+            "above_vwap": 2,
+            "ema_trend": 2,
+            "fresh_trigger": 1,
+            "h1_trend": 0,
+            "macd_hist_pos": 1,
+            "macd_hist_rising": 1,
+            "rsi_zone": 1,
+            "rvol": 0
+          },
+          "score": 8,
+          "side": "BUY",
+          "threshold": 7
+        },
         "position": null,
         "trade_seq": 3
       }
@@ -78,29 +104,61 @@
         "trade_seq": 6
       },
       "XAU": {
-        "cash_php": 484.8500297719217,
+        "cash_php": 0.0,
         "cooldown_until": 1797618900,
         "day": "2026-12-22",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 9
+        "position": {
+          "account": "coins",
+          "atr_entry": 4.545656104044356,
+          "breakeven": false,
+          "entry_decision_ts": 1797948300,
+          "entry_fee": 0.7261857660088822,
+          "entry_fill": 3590.5754340895296,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1797948300,
+          "flatten_at": 1797963600,
+          "fx_rate": 64.19000244140625,
+          "hh": 3590.5754340895296,
+          "ll": 3590.5754340895296,
+          "notional_php": 484.1238440059128,
+          "qty": 0.002100511316145536,
+          "regime_on": false,
+          "risk_per_unit": 7.181150868179059,
+          "side": "LONG",
+          "stop": 3583.3942832213506,
+          "stop0": 3583.3942832213506,
+          "symbol": "XAU",
+          "tp": 3604.9377358258876,
+          "trade_id": "XAU-20261222-C10",
+          "venue": {
+            "entry_php": 229755.4,
+            "mid": 229525.9,
+            "qty": 0.0021071271622164823,
+            "raw": 3586.98885,
+            "src": "live"
+          },
+          "window_close": 1797964200
+        },
+        "trade_seq": 10
       }
     }
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1797946800,
-      "last_ts": 1797947220
+      "last_decision": 1797947400,
+      "last_ts": 1797947700
     },
     "SPY": {
       "last_decision": 1797886500,
       "last_ts": 1797886740
     },
     "XAU": {
-      "last_decision": 1797947400,
-      "last_ts": 1797947760
+      "last_decision": 1797948000,
+      "last_ts": 1797948240
     }
   },
   "fx_rate": 64.19000244140625,
