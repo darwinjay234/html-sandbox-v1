@@ -24,14 +24,39 @@
     },
     "bybit": {
       "XAU": {
-        "cash_php": 499.5701335818003,
+        "cash_php": 0.0,
         "cooldown_until": 1797951720,
         "day": "2026-12-22",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 4
+        "position": {
+          "account": "bybit",
+          "atr_entry": 6.6126412023080885,
+          "breakeven": false,
+          "entry_decision_ts": 1797952200,
+          "entry_fee": 0.2746125365749208,
+          "entry_fill": 3614.4970820805,
+          "entry_score": 7,
+          "entry_threshold": 7,
+          "entry_ts": 1797952200,
+          "flatten_at": 1797963600,
+          "fx_rate": 64.19000244140625,
+          "hh": 3614.4970820805,
+          "ll": 3614.4970820805,
+          "notional_php": 499.29552104522537,
+          "qty": 0.002152000656714309,
+          "regime_on": false,
+          "risk_per_unit": 14.457988328322001,
+          "side": "LONG",
+          "stop": 3600.0390937521784,
+          "stop0": 3600.0390937521784,
+          "symbol": "XAU",
+          "tp": 3643.413058737144,
+          "trade_id": "XAU-20261222-B5",
+          "window_close": 1797964200
+        },
+        "trade_seq": 5
       }
     },
     "careful": {
@@ -92,15 +117,15 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1797951300,
-      "last_ts": 1797951540
+      "last_ts": 1797951660
     },
     "SPY": {
       "last_decision": 1797951900,
-      "last_ts": 1797952140
+      "last_ts": 1797952260
     },
     "XAU": {
-      "last_decision": 1797951600,
-      "last_ts": 1797952080
+      "last_decision": 1797951900,
+      "last_ts": 1797952140
     }
   },
   "fx_rate": 64.19000244140625,
