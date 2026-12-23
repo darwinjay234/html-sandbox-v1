@@ -31,7 +31,7 @@
           "flatten_at": 1798059000,
           "fx_rate": 64.1989974975586,
           "hh": 731.8529004058838,
-          "ll": 731.5399780273438,
+          "ll": 731.530029296875,
           "notional_php": 502.59939956871136,
           "qty": 0.010697195198583358,
           "regime_on": false,
@@ -112,7 +112,7 @@
           "flatten_at": 1798059000,
           "fx_rate": 64.1989974975586,
           "hh": 731.8529004058838,
-          "ll": 731.8529004058838,
+          "ll": 731.530029296875,
           "notional_php": 491.2131701733692,
           "qty": 0.010454853646798094,
           "regime_on": false,
@@ -128,29 +128,61 @@
         "trade_seq": 7
       },
       "XAU": {
-        "cash_php": 484.6499390837248,
+        "cash_php": 0.0,
         "cooldown_until": 1797951540,
         "day": "2026-12-23",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 10
+        "position": {
+          "account": "coins",
+          "atr_entry": 3.9922105471537983,
+          "breakeven": false,
+          "entry_decision_ts": 1798047900,
+          "entry_fee": 0.7258860795063811,
+          "entry_fill": 3612.561311743283,
+          "entry_score": 7,
+          "entry_threshold": 6,
+          "entry_ts": 1798047900,
+          "flatten_at": 1798050000,
+          "fx_rate": 64.1989974975586,
+          "hh": 3612.561311743283,
+          "ll": 3612.561311743283,
+          "notional_php": 483.9240530042184,
+          "qty": 0.002086573732786952,
+          "regime_on": false,
+          "risk_per_unit": 7.225122623486566,
+          "side": "LONG",
+          "stop": 3605.3361891197965,
+          "stop0": 3605.3361891197965,
+          "symbol": "XAU",
+          "tp": 3627.0115569902564,
+          "trade_id": "XAU-20261223-C11",
+          "venue": {
+            "entry_php": 230697.4,
+            "mid": 230355.25,
+            "qty": 0.0020976571604370852,
+            "raw": 3607.20348,
+            "src": "live"
+          },
+          "window_close": 1798050600
+        },
+        "trade_seq": 11
       }
     }
   },
   "cursors": {
     "GC=F": {
       "last_decision": 1798047000,
-      "last_ts": 1798047240
+      "last_ts": 1798047360
     },
     "SPY": {
       "last_decision": 1798047600,
-      "last_ts": 1798047840
+      "last_ts": 1798047960
     },
     "XAU": {
-      "last_decision": 1798047300,
-      "last_ts": 1798047780
+      "last_decision": 1798047600,
+      "last_ts": 1798047840
     }
   },
   "fx_rate": 64.1989974975586,
