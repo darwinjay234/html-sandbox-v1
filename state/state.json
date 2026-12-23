@@ -128,61 +128,29 @@
         "trade_seq": 7
       },
       "XAU": {
-        "cash_php": 0.0,
-        "cooldown_until": 1797951540,
+        "cash_php": 481.3298634028829,
+        "cooldown_until": 1798050900,
         "day": "2026-12-23",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "coins",
-          "atr_entry": 3.9922105471537983,
-          "breakeven": false,
-          "entry_decision_ts": 1798047900,
-          "entry_fee": 0.7258860795063811,
-          "entry_fill": 3612.561311743283,
-          "entry_score": 7,
-          "entry_threshold": 6,
-          "entry_ts": 1798047900,
-          "flatten_at": 1798050000,
-          "fx_rate": 64.1989974975586,
-          "hh": 3612.561311743283,
-          "ll": 3606.98312,
-          "notional_php": 483.9240530042184,
-          "qty": 0.002086573732786952,
-          "regime_on": false,
-          "risk_per_unit": 7.225122623486566,
-          "side": "LONG",
-          "stop": 3605.3361891197965,
-          "stop0": 3605.3361891197965,
-          "symbol": "XAU",
-          "tp": 3627.0115569902564,
-          "trade_id": "XAU-20261223-C11",
-          "venue": {
-            "entry_php": 230697.4,
-            "mid": 230355.25,
-            "qty": 0.0020976571604370852,
-            "raw": 3607.20348,
-            "src": "live"
-          },
-          "window_close": 1798050600
-        },
+        "position": null,
         "trade_seq": 11
       }
     }
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798047900,
-      "last_ts": 1798048260
+      "last_decision": 1798048200,
+      "last_ts": 1798048560
     },
     "SPY": {
-      "last_decision": 1798048500,
-      "last_ts": 1798048920
+      "last_decision": 1798048800,
+      "last_ts": 1798049160
     },
     "XAU": {
-      "last_decision": 1798048500,
-      "last_ts": 1798048860
+      "last_decision": 1798048800,
+      "last_ts": 1798049040
     }
   },
   "fx_rate": 64.1989974975586,
