@@ -24,14 +24,39 @@
     },
     "bybit": {
       "XAU": {
-        "cash_php": 494.234282281557,
+        "cash_php": 0.0,
         "cooldown_until": 1798037040,
         "day": "2026-12-24",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 6
+        "position": {
+          "account": "bybit",
+          "atr_entry": 3.974647994025578,
+          "breakeven": false,
+          "entry_decision_ts": 1798121100,
+          "entry_fee": 0.27167943156752017,
+          "entry_fill": 3636.2032618695002,
+          "entry_score": 7,
+          "entry_threshold": 7,
+          "entry_ts": 1798121100,
+          "flatten_at": 1798134600,
+          "fx_rate": 64.06700134277344,
+          "hh": 3636.2032618695002,
+          "ll": 3636.2032618695002,
+          "notional_php": 493.9626028499895,
+          "qty": 0.002120369365474729,
+          "regime_on": false,
+          "risk_per_unit": 14.544813047478002,
+          "side": "SHORT",
+          "stop": 3650.748074916978,
+          "stop0": 3650.748074916978,
+          "symbol": "XAU",
+          "tp": 3607.113635774544,
+          "trade_id": "XAU-20261224-B7",
+          "window_close": 1798135200
+        },
+        "trade_seq": 7
       }
     },
     "careful": {
@@ -99,8 +124,8 @@
       "last_ts": 1798059540
     },
     "XAU": {
-      "last_decision": 1798120200,
-      "last_ts": 1798120560
+      "last_decision": 1798120800,
+      "last_ts": 1798121040
     }
   },
   "fx_rate": 64.06700134277344,
