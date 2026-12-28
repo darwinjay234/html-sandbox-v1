@@ -24,40 +24,39 @@
     },
     "bybit": {
       "XAU": {
-        "cash_php": 492.9717571135705,
+        "cash_php": 0.0,
         "cooldown_until": 1798125300,
         "day": "2026-12-28",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
-        "pending": {
-          "atr": 4.543906957236159,
-          "decision_ts": 1798467300,
-          "features": {
-            "bar_ts": 1798467000,
-            "or_high": 3593.76123,
-            "or_low": 3582.43175,
-            "pct_vs_sma": -14.809976229270616,
-            "regime_close": 3646.699951171875,
-            "regime_on": false,
-            "sma200": 4280.665493164062
-          },
-          "lag_s": 63.1137855052948,
-          "parts": {
-            "above_vwap": 2,
-            "ema_trend": 2,
-            "fresh_trigger": 1,
-            "h1_trend": 0,
-            "macd_hist_pos": 1,
-            "macd_hist_rising": 1,
-            "rsi_zone": 1,
-            "rvol": 0
-          },
-          "score": 8,
-          "side": "BUY",
-          "threshold": 7
+        "pending": null,
+        "position": {
+          "account": "bybit",
+          "atr_entry": 4.543906957236159,
+          "breakeven": false,
+          "entry_decision_ts": 1798467300,
+          "entry_fee": 0.2709854244290568,
+          "entry_fill": 3600.1804224815005,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1798467300,
+          "flatten_at": 1798482000,
+          "fx_rate": 64.41500091552734,
+          "hh": 3600.1804224815005,
+          "ll": 3600.1804224815005,
+          "notional_php": 492.70077168914145,
+          "qty": 0.002124574473959119,
+          "regime_on": false,
+          "risk_per_unit": 14.400721689926002,
+          "side": "LONG",
+          "stop": 3585.7797007915747,
+          "stop0": 3585.7797007915747,
+          "symbol": "XAU",
+          "tp": 3628.9818658613526,
+          "trade_id": "XAU-20261228-B8",
+          "window_close": 1798482600
         },
-        "position": null,
-        "trade_seq": 7
+        "trade_seq": 8
       }
     },
     "careful": {
@@ -123,7 +122,7 @@
           "flatten_at": 1798482000,
           "fx_rate": 64.41500091552734,
           "hh": 3602.1591272952614,
-          "ll": 3602.1591272952614,
+          "ll": 3597.6732,
           "notional_php": 480.608949977916,
           "qty": 0.0020712949324485346,
           "regime_on": false,
