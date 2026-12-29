@@ -11,7 +11,7 @@
         "position": {
           "account": "active",
           "atr_entry": 3.9446338823627762,
-          "breakeven": false,
+          "breakeven": true,
           "entry_decision_ts": 1798552800,
           "entry_fee": 0.0,
           "entry_fill": 3598.7797223876955,
@@ -21,13 +21,13 @@
           "flatten_at": 1798568400,
           "fx_rate": 64.2229995727539,
           "hh": 3605.800048828125,
-          "ll": 3598.0,
+          "ll": 3587.300048828125,
           "notional_php": 487.8779103474907,
           "qty": 0.0021108885519328705,
           "regime_on": false,
           "risk_per_unit": 7.197559444775391,
           "side": "SHORT",
-          "stop": 3605.977281832471,
+          "stop": 3595.1893165928504,
           "stop0": 3605.977281832471,
           "symbol": "GC=F",
           "tp": 3584.3846034981448,
@@ -68,7 +68,7 @@
           "flatten_at": 1798568400,
           "fx_rate": 64.2229995727539,
           "hh": 3591.67884,
-          "ll": 3575.38704,
+          "ll": 3574.36228,
           "notional_php": 490.33369401811444,
           "qty": 0.0021288320278435168,
           "regime_on": false,
@@ -141,16 +141,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798554300,
-      "last_ts": 1798554780
+      "last_decision": 1798555500,
+      "last_ts": 1798555740
     },
     "SPY": {
-      "last_decision": 1798554900,
-      "last_ts": 1798555380
+      "last_decision": 1798556100,
+      "last_ts": 1798556340
     },
     "XAU": {
-      "last_decision": 1798554900,
-      "last_ts": 1798555320
+      "last_decision": 1798555800,
+      "last_ts": 1798556280
     }
   },
   "fx_rate": 64.2229995727539,
