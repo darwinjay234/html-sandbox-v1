@@ -4,9 +4,9 @@
       "GC=F": {
         "cash_php": 487.8779103474907,
         "cooldown_until": 1798469820,
-        "day": "2026-12-28",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-29",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 22
@@ -14,9 +14,9 @@
       "SPY": {
         "cash_php": 502.72368529427854,
         "cooldown_until": 1798481700,
-        "day": "2026-12-28",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-29",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 25
@@ -26,9 +26,9 @@
       "XAU": {
         "cash_php": 490.6033775498244,
         "cooldown_until": 1798469400,
-        "day": "2026-12-28",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-29",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 8
@@ -38,7 +38,7 @@
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-28",
+        "day": "2026-12-29",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -48,7 +48,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-28",
+        "day": "2026-12-29",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -70,9 +70,9 @@
       "SPY": {
         "cash_php": 487.66286338326034,
         "cooldown_until": 1798481700,
-        "day": "2026-12-28",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-29",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 9
@@ -80,9 +80,9 @@
       "XAU": {
         "cash_php": 478.4530200131219,
         "cooldown_until": 1798469520,
-        "day": "2026-12-28",
-        "entries_today": 1,
-        "losses_today": 1,
+        "day": "2026-12-29",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 12
@@ -92,17 +92,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1798482300,
-      "last_ts": 1798491180
+      "last_ts": 1798550100
     },
     "SPY": {
       "last_decision": 1798491300,
       "last_ts": 1798491540
     },
     "XAU": {
-      "last_decision": 1798482300,
-      "last_ts": 1798491780
+      "last_decision": 1798550400,
+      "last_ts": 1798550640
     }
   },
-  "fx_rate": 64.15799713134766,
+  "fx_rate": 64.2229995727539,
   "version": 2
 }
