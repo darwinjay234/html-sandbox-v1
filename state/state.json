@@ -2,38 +2,13 @@
   "accounts": {
     "active": {
       "GC=F": {
-        "cash_php": 0.0,
-        "cooldown_until": 1798469820,
+        "cash_php": 488.1860222016586,
+        "cooldown_until": 1798556940,
         "day": "2026-12-29",
         "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": {
-          "account": "active",
-          "atr_entry": 3.9446338823627762,
-          "breakeven": true,
-          "entry_decision_ts": 1798552800,
-          "entry_fee": 0.0,
-          "entry_fill": 3598.7797223876955,
-          "entry_score": 8,
-          "entry_threshold": 7,
-          "entry_ts": 1798552800,
-          "flatten_at": 1798568400,
-          "fx_rate": 64.2229995727539,
-          "hh": 3605.800048828125,
-          "ll": 3587.300048828125,
-          "notional_php": 487.8779103474907,
-          "qty": 0.0021108885519328705,
-          "regime_on": false,
-          "risk_per_unit": 7.197559444775391,
-          "side": "SHORT",
-          "stop": 3595.1893165928504,
-          "stop0": 3605.977281832471,
-          "symbol": "GC=F",
-          "tp": 3584.3846034981448,
-          "trade_id": "GC=F-20261229-A23",
-          "window_close": 1798569000
-        },
+        "position": null,
         "trade_seq": 23
       },
       "SPY": {
@@ -68,7 +43,7 @@
           "flatten_at": 1798568400,
           "fx_rate": 64.2229995727539,
           "hh": 3591.67884,
-          "ll": 3574.36228,
+          "ll": 3574.2369,
           "notional_php": 490.33369401811444,
           "qty": 0.0021288320278435168,
           "regime_on": false,
@@ -142,15 +117,15 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1798555500,
-      "last_ts": 1798555740
+      "last_ts": 1798555980
     },
     "SPY": {
-      "last_decision": 1798556100,
-      "last_ts": 1798556340
+      "last_decision": 1798556400,
+      "last_ts": 1798556640
     },
     "XAU": {
-      "last_decision": 1798555800,
-      "last_ts": 1798556280
+      "last_decision": 1798556100,
+      "last_ts": 1798556520
     }
   },
   "fx_rate": 64.2229995727539,
