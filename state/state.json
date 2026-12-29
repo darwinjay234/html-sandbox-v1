@@ -56,7 +56,7 @@
           "flatten_at": 1798577400,
           "fx_rate": 64.2229995727539,
           "hh": 737.5900268554688,
-          "ll": 736.655029296875,
+          "ll": 736.25,
           "notional_php": 502.72368529427854,
           "qty": 0.010624664306067764,
           "regime_on": false,
@@ -74,14 +74,39 @@
     },
     "bybit": {
       "XAU": {
-        "cash_php": 491.70837309505555,
+        "cash_php": 0.0,
         "cooldown_until": 1798558680,
         "day": "2026-12-29",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 9
+        "position": {
+          "account": "bybit",
+          "atr_entry": 4.6696753992941975,
+          "breakeven": false,
+          "entry_decision_ts": 1798559700,
+          "entry_fee": 0.27029094518246666,
+          "entry_fill": 3560.8653591885,
+          "entry_score": 7,
+          "entry_threshold": 7,
+          "entry_ts": 1798559700,
+          "flatten_at": 1798568400,
+          "fx_rate": 64.2229995727539,
+          "hh": 3560.8653591885,
+          "ll": 3560.8653591885,
+          "notional_php": 491.4380821498731,
+          "qty": 0.002148931980048721,
+          "regime_on": false,
+          "risk_per_unit": 14.243461436754,
+          "side": "SHORT",
+          "stop": 3575.108820625254,
+          "stop0": 3575.108820625254,
+          "symbol": "XAU",
+          "tp": 3532.378436314992,
+          "trade_id": "XAU-20261229-B10",
+          "window_close": 1798569000
+        },
+        "trade_seq": 10
       }
     },
     "careful": {
@@ -141,16 +166,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798557900,
-      "last_ts": 1798558200
+      "last_decision": 1798558800,
+      "last_ts": 1798559160
     },
     "SPY": {
-      "last_decision": 1798558500,
-      "last_ts": 1798558800
+      "last_decision": 1798559400,
+      "last_ts": 1798559760
     },
     "XAU": {
-      "last_decision": 1798558500,
-      "last_ts": 1798558740
+      "last_decision": 1798559400,
+      "last_ts": 1798559640
     }
   },
   "fx_rate": 64.2229995727539,
