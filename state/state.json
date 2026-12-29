@@ -31,7 +31,7 @@
           "flatten_at": 1798577400,
           "fx_rate": 64.2229995727539,
           "hh": 737.5900268554688,
-          "ll": 735.6400146484375,
+          "ll": 735.5,
           "notional_php": 502.72368529427854,
           "qty": 0.010624664306067764,
           "regime_on": false,
@@ -141,16 +141,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798566300,
-      "last_ts": 1798566540
+      "last_decision": 1798567200,
+      "last_ts": 1798567500
     },
     "SPY": {
-      "last_decision": 1798566900,
-      "last_ts": 1798567140
+      "last_decision": 1798567800,
+      "last_ts": 1798568040
     },
     "XAU": {
-      "last_decision": 1798566600,
-      "last_ts": 1798567080
+      "last_decision": 1798567800,
+      "last_ts": 1798568040
     }
   },
   "fx_rate": 64.2229995727539,
