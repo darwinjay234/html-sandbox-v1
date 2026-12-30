@@ -2,14 +2,39 @@
   "accounts": {
     "active": {
       "GC=F": {
-        "cash_php": 490.17686629658874,
+        "cash_php": 0.0,
         "cooldown_until": 1798562640,
         "day": "2026-12-30",
-        "entries_today": 0,
+        "entries_today": 1,
         "losses_today": 0,
         "pending": null,
-        "position": null,
-        "trade_seq": 24
+        "position": {
+          "account": "active",
+          "atr_entry": 4.388285596044202,
+          "breakeven": false,
+          "entry_decision_ts": 1798639200,
+          "entry_fee": 0.0,
+          "entry_fill": 3550.7970911499024,
+          "entry_score": 8,
+          "entry_threshold": 7,
+          "entry_ts": 1798639200,
+          "flatten_at": 1798654800,
+          "fx_rate": 64.30400085449219,
+          "hh": 3550.7970911499024,
+          "ll": 3550.7970911499024,
+          "notional_php": 490.17686629658874,
+          "qty": 0.002146787021099099,
+          "regime_on": false,
+          "risk_per_unit": 7.101594182299805,
+          "side": "LONG",
+          "stop": 3543.6954969676026,
+          "stop0": 3543.6954969676026,
+          "symbol": "GC=F",
+          "tp": 3565.000279514502,
+          "trade_id": "GC=F-20261230-A25",
+          "window_close": 1798655400
+        },
+        "trade_seq": 25
       },
       "SPY": {
         "cash_php": 502.59189764232116,
@@ -43,7 +68,7 @@
           "flatten_at": 1798654800,
           "fx_rate": 64.30400085449219,
           "hh": 3547.3225571410003,
-          "ll": 3547.3225571410003,
+          "ll": 3543.71168,
           "notional_php": 492.15047548730365,
           "qty": 0.002157541876564064,
           "regime_on": false,
@@ -122,7 +147,7 @@
           "flatten_at": 1798654800,
           "fx_rate": 64.30400085449219,
           "hh": 3549.2717132681637,
-          "ll": 3544.22943,
+          "ll": 3543.71168,
           "notional_php": 477.7364153900368,
           "qty": 0.0020932018219187477,
           "regime_on": false,
@@ -148,16 +173,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798638600,
-      "last_ts": 1798638960
+      "last_decision": 1798638900,
+      "last_ts": 1798639140
     },
     "SPY": {
       "last_decision": 1798577700,
       "last_ts": 1798577940
     },
     "XAU": {
-      "last_decision": 1798639200,
-      "last_ts": 1798639440
+      "last_decision": 1798639500,
+      "last_ts": 1798639740
     }
   },
   "fx_rate": 64.30400085449219,
