@@ -21,7 +21,7 @@
         "position": {
           "account": "active",
           "atr_entry": 0.5331284552051594,
-          "breakeven": false,
+          "breakeven": true,
           "entry_decision_ts": 1798644600,
           "entry_fee": 0.0,
           "entry_fill": 735.0661875000001,
@@ -30,14 +30,14 @@
           "entry_ts": 1798644600,
           "flatten_at": 1798663800,
           "fx_rate": 64.30400085449219,
-          "hh": 735.0661875000001,
-          "ll": 735.0661875000001,
+          "hh": 735.260009765625,
+          "ll": 733.260009765625,
           "notional_php": 502.59189764232116,
           "qty": 0.010632883178336848,
           "regime_on": false,
           "risk_per_unit": 1.4701323750000002,
           "side": "SHORT",
-          "stop": 736.5363198750001,
+          "stop": 734.3262666760353,
           "stop0": 736.5363198750001,
           "symbol": "SPY",
           "tp": 732.1259227500001,
@@ -49,38 +49,13 @@
     },
     "bybit": {
       "XAU": {
-        "cash_php": 0.0,
-        "cooldown_until": 1798569300,
+        "cash_php": 491.17057844337415,
+        "cooldown_until": 1798645800,
         "day": "2026-12-30",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "bybit",
-          "atr_entry": 4.502403310077098,
-          "breakeven": false,
-          "entry_decision_ts": 1798639500,
-          "entry_fee": 0.27068276151806003,
-          "entry_fill": 3547.3225571410003,
-          "entry_score": 8,
-          "entry_threshold": 7,
-          "entry_ts": 1798639500,
-          "flatten_at": 1798654800,
-          "fx_rate": 64.30400085449219,
-          "hh": 3558.59222,
-          "ll": 3541.95445,
-          "notional_php": 492.15047548730365,
-          "qty": 0.002157541876564064,
-          "regime_on": false,
-          "risk_per_unit": 14.189290228564001,
-          "side": "LONG",
-          "stop": 3533.1332669124363,
-          "stop0": 3533.1332669124363,
-          "symbol": "XAU",
-          "tp": 3575.7011375981283,
-          "trade_id": "XAU-20261230-B11",
-          "window_close": 1798655400
-        },
+        "position": null,
         "trade_seq": 11
       }
     },
@@ -141,16 +116,16 @@
   },
   "cursors": {
     "GC=F": {
-      "last_decision": 1798643700,
-      "last_ts": 1798643940
+      "last_decision": 1798644000,
+      "last_ts": 1798644300
     },
     "SPY": {
-      "last_decision": 1798644300,
-      "last_ts": 1798644540
+      "last_decision": 1798644600,
+      "last_ts": 1798644960
     },
     "XAU": {
-      "last_decision": 1798644000,
-      "last_ts": 1798644480
+      "last_decision": 1798644600,
+      "last_ts": 1798644840
     }
   },
   "fx_rate": 64.30400085449219,
