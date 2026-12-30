@@ -4,8 +4,8 @@
       "GC=F": {
         "cash_php": 490.17686629658874,
         "cooldown_until": 1798562640,
-        "day": "2026-12-29",
-        "entries_today": 2,
+        "day": "2026-12-30",
+        "entries_today": 0,
         "losses_today": 0,
         "pending": null,
         "position": null,
@@ -14,9 +14,9 @@
       "SPY": {
         "cash_php": 502.59189764232116,
         "cooldown_until": 1798576200,
-        "day": "2026-12-29",
-        "entries_today": 2,
-        "losses_today": 1,
+        "day": "2026-12-30",
+        "entries_today": 0,
+        "losses_today": 0,
         "pending": null,
         "position": null,
         "trade_seq": 27
@@ -26,8 +26,8 @@
       "XAU": {
         "cash_php": 492.4211582488217,
         "cooldown_until": 1798569300,
-        "day": "2026-12-29",
-        "entries_today": 2,
+        "day": "2026-12-30",
+        "entries_today": 0,
         "losses_today": 0,
         "pending": null,
         "position": null,
@@ -38,7 +38,7 @@
       "GC=F": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-29",
+        "day": "2026-12-30",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -48,7 +48,7 @@
       "SPY": {
         "cash_php": 500.0,
         "cooldown_until": null,
-        "day": "2026-12-29",
+        "day": "2026-12-30",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -70,7 +70,7 @@
       "SPY": {
         "cash_php": 487.66286338326034,
         "cooldown_until": 1798481700,
-        "day": "2026-12-29",
+        "day": "2026-12-30",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -80,7 +80,7 @@
       "XAU": {
         "cash_php": 478.4530200131219,
         "cooldown_until": 1798469520,
-        "day": "2026-12-29",
+        "day": "2026-12-30",
         "entries_today": 0,
         "losses_today": 0,
         "pending": null,
@@ -92,17 +92,17 @@
   "cursors": {
     "GC=F": {
       "last_decision": 1798568700,
-      "last_ts": 1798577580
+      "last_ts": 1798636440
     },
     "SPY": {
       "last_decision": 1798577700,
       "last_ts": 1798577940
     },
     "XAU": {
-      "last_decision": 1798568700,
-      "last_ts": 1798578180
+      "last_decision": 1798636800,
+      "last_ts": 1798637040
     }
   },
-  "fx_rate": 64.18599700927734,
+  "fx_rate": 64.30400085449219,
   "version": 2
 }
