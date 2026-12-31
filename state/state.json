@@ -43,7 +43,7 @@
           "flatten_at": 1798741200,
           "fx_rate": 64.23600006103516,
           "hh": 3585.583646887,
-          "ll": 3585.583646887,
+          "ll": 3579.52717,
           "notional_php": 490.90058312265666,
           "qty": 0.002131352092408358,
           "regime_on": false,
@@ -103,45 +103,13 @@
         "trade_seq": 9
       },
       "XAU": {
-        "cash_php": 0.0,
-        "cooldown_until": 1798642860,
+        "cash_php": 474.1782619183515,
+        "cooldown_until": 1798729980,
         "day": "2026-12-31",
         "entries_today": 1,
-        "losses_today": 0,
+        "losses_today": 1,
         "pending": null,
-        "position": {
-          "account": "coins",
-          "atr_entry": 5.36555909022909,
-          "breakeven": false,
-          "entry_decision_ts": 1798728000,
-          "entry_fee": 0.7130730520506745,
-          "entry_fill": 3587.5542276258343,
-          "entry_score": 7,
-          "entry_threshold": 7,
-          "entry_ts": 1798728000,
-          "flatten_at": 1798741200,
-          "fx_rate": 64.23600006103516,
-          "hh": 3587.5542276258343,
-          "ll": 3583.97086,
-          "notional_php": 475.3820347004166,
-          "qty": 0.0020628412199449274,
-          "regime_on": false,
-          "risk_per_unit": 8.048338635343635,
-          "side": "LONG",
-          "stop": 3579.505888990491,
-          "stop0": 3579.505888990491,
-          "symbol": "XAU",
-          "tp": 3603.6509048965218,
-          "trade_id": "XAU-20261231-C14",
-          "venue": {
-            "entry_php": 228967.2,
-            "mid": 228738.5,
-            "qty": 0.0020762014589880847,
-            "raw": 3583.97086,
-            "src": "live"
-          },
-          "window_close": 1798741800
-        },
+        "position": null,
         "trade_seq": 14
       }
     }
@@ -152,12 +120,12 @@
       "last_ts": 1798718580
     },
     "SPY": {
-      "last_decision": 1798727700,
-      "last_ts": 1798728060
+      "last_decision": 1798728000,
+      "last_ts": 1798728240
     },
     "XAU": {
       "last_decision": 1798727700,
-      "last_ts": 1798727940
+      "last_ts": 1798728120
     }
   },
   "fx_rate": 64.23600006103516,
