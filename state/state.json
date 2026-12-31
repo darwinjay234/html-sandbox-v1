@@ -17,7 +17,33 @@
         "day": "2026-12-31",
         "entries_today": 1,
         "losses_today": 0,
-        "pending": null,
+        "pending": {
+          "atr": 0.8167606512170923,
+          "decision_ts": 1798736400,
+          "features": {
+            "bar_ts": 1798736100,
+            "or_high": 729.1798706054688,
+            "or_low": 724.8099975585938,
+            "pct_vs_sma": -1.1466900187547147,
+            "regime_close": 729.6099853515625,
+            "regime_on": false,
+            "sma200": 738.0733993530273
+          },
+          "lag_s": 3.103440284729004,
+          "parts": {
+            "above_vwap": 2,
+            "ema_trend": 2,
+            "fresh_trigger": 0,
+            "h1_trend": 1,
+            "macd_hist_pos": 0,
+            "macd_hist_rising": 0,
+            "rsi_zone": 1,
+            "rvol": 1
+          },
+          "score": 7,
+          "side": "SHORT",
+          "threshold": 7
+        },
         "position": null,
         "trade_seq": 30
       }
@@ -95,12 +121,12 @@
       "last_ts": 1798718580
     },
     "SPY": {
-      "last_decision": 1798734900,
-      "last_ts": 1798735380
+      "last_decision": 1798736100,
+      "last_ts": 1798736340
     },
     "XAU": {
-      "last_decision": 1798734900,
-      "last_ts": 1798735320
+      "last_decision": 1798735800,
+      "last_ts": 1798736280
     }
   },
   "fx_rate": 64.23600006103516,
