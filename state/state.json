@@ -12,40 +12,39 @@
         "trade_seq": 26
       },
       "SPY": {
-        "cash_php": 507.10177109608657,
+        "cash_php": 0.0,
         "cooldown_until": 1798735320,
         "day": "2026-12-31",
-        "entries_today": 1,
+        "entries_today": 2,
         "losses_today": 0,
-        "pending": {
-          "atr": 0.8167606512170923,
-          "decision_ts": 1798736400,
-          "features": {
-            "bar_ts": 1798736100,
-            "or_high": 729.1798706054688,
-            "or_low": 724.8099975585938,
-            "pct_vs_sma": -1.1466900187547147,
-            "regime_close": 729.6099853515625,
-            "regime_on": false,
-            "sma200": 738.0733993530273
-          },
-          "lag_s": 3.103440284729004,
-          "parts": {
-            "above_vwap": 2,
-            "ema_trend": 2,
-            "fresh_trigger": 0,
-            "h1_trend": 1,
-            "macd_hist_pos": 0,
-            "macd_hist_rising": 0,
-            "rsi_zone": 1,
-            "rvol": 1
-          },
-          "score": 7,
+        "pending": null,
+        "position": {
+          "account": "active",
+          "atr_entry": 0.8167606512170923,
+          "breakeven": false,
+          "entry_decision_ts": 1798736400,
+          "entry_fee": 0.0,
+          "entry_fill": 721.2096671447754,
+          "entry_score": 7,
+          "entry_threshold": 7,
+          "entry_ts": 1798736400,
+          "flatten_at": 1798750200,
+          "fx_rate": 64.23600006103516,
+          "hh": 721.2096671447754,
+          "ll": 721.2096671447754,
+          "notional_php": 507.10177109608657,
+          "qty": 0.010945991287143837,
+          "regime_on": false,
+          "risk_per_unit": 1.4424193342895508,
           "side": "SHORT",
-          "threshold": 7
+          "stop": 722.6520864790649,
+          "stop0": 722.6520864790649,
+          "symbol": "SPY",
+          "tp": 718.3248284761963,
+          "trade_id": "SPY-20261231-A31",
+          "window_close": 1798750800
         },
-        "position": null,
-        "trade_seq": 30
+        "trade_seq": 31
       }
     },
     "bybit": {
